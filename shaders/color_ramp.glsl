@@ -1,4 +1,5 @@
 // Color Ramp
+// Category: Color
 // Replaces the colors with a gradient, based on the brightness of each pixel.
 uniform float strength; // Strength [0, 1] = 1
 uniform vec3 shadows; // Shadows = #1a0b3b

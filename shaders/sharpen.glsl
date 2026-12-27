@@ -1,4 +1,5 @@
 // Sharpen
+// Category: Enhance
 uniform float strength; // Strength [0, 2] = 0.6
 uniform float radius; // Radius [0.5, 3] = 1
 

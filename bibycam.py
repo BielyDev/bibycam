@@ -1215,9 +1215,11 @@ class MainWindow(QWidget):
     def effects_menu(self):
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        for shader in effects.list_all():
-            menu.addAction(tr(shader.name), lambda s=shader: self.change(
-                "effects", [*self.cfg["effects"], effects.new(s)]))
+        for category, shaders in effects.by_category():
+            group = menu.addMenu(tr(category))
+            for shader in shaders:
+                group.addAction(tr(shader.name), lambda s=shader: self.change(
+                    "effects", [*self.cfg["effects"], effects.new(s)]))
         menu.addSeparator()
         menu.addAction(tr("Open shaders folder"), self.open_folder)
         return menu

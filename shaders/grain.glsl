@@ -1,4 +1,5 @@
 // Film Grain
+// Category: Retro
 uniform float strength; // Strength [0, 1] = 0.3
 uniform float size; // Grain size [1, 4] = 1.5
 

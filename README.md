@@ -56,6 +56,7 @@ Save a `.glsl` file in the `shaders` folder and add it with the **+** in **EFFEC
 
 ```glsl
 // Name shown in the panel
+// Category: Color
 uniform float strength; // Strength [0, 1] = 0.5
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
@@ -65,6 +66,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }
 ```
 
+- `// Category:` picks the group in the **+** menu. The app uses Enhance, Color, Light and Lens and Retro, but any other name creates a new group. Without this line, the effect goes to Other.
 - Each `uniform float` becomes a control. The comment sets its name, minimum, maximum and default value.
 - `uniform vec3 tint; // Color = #ff8800` becomes a color picker.
 - `iChannel0` is the camera image, with the previous effects in the list already applied.

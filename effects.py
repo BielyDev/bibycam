@@ -2,6 +2,7 @@
 """GLSL effects applied on the graphics card.
 
 Each file in shaders/ is a Shadertoy-style effect (mainImage function).
+The first comment is its name, and "// Category: Retro" picks its group in the menu.
 Lines like these become controls in the panel:
 
     uniform float strength; // Strength [0, 1] = 0.5
@@ -20,6 +21,8 @@ from border import rgb, valid_color
 from i18n import tr
 
 FOLDER = Path(__file__).with_name("shaders")
+CATEGORIES = ("Enhance", "Color", "Light and Lens", "Retro")  # menu order; shaders may use any other name
+OTHER = "Other"
 
 VERTEX_SHADER = """#version 330
 out vec2 uv;
@@ -54,6 +57,7 @@ void main() {
 _NUM = r"\s*(-?\d*\.?\d+)\s*"
 _UNIFORM = re.compile(r"^[ \t]*uniform[ \t]+(float|vec3)[ \t]+(\w+)[ \t]*;[ \t]*(?://[ \t]*(.*))?$", re.M)
 _COLOR = re.compile(r"^(.*?)\s*=\s*(#[0-9a-fA-F]{6})$")
+_CATEGORY = re.compile(r"^[ \t]*//[ \t]*category[ \t]*:[ \t]*(\S.*?)[ \t]*$", re.M | re.I)
 _DETAIL = re.compile(rf"^(.*?)\s*\[{_NUM},{_NUM}\]\s*(?:={_NUM})?$")
 
 
@@ -71,12 +75,14 @@ class Control:
 class Shader:
     file: str
     name: str
+    category: str
     controls: tuple
     code: str
 
 
 def parse(file, code):
-    title = re.match(r"\s*//[ \t]*(\S.*)", code)
+    category = _CATEGORY.search(code)
+    title = re.match(r"\s*//[ \t]*(\S.*)", _CATEGORY.sub("", code, count=1))
     name = title.group(1).strip()[:32] if title else Path(file).stem.replace("_", " ").capitalize()
     controls = []
     for kind, var, comment in _UNIFORM.findall(code):
@@ -91,7 +97,7 @@ def parse(file, code):
             a, b = 0.0, 1.0
         p = float(p) if p is not None else (a + b) / 2
         controls.append(Control(var, text or var, a, b, min(max(p, a), b)))
-    return Shader(file, name, tuple(controls), code)
+    return Shader(file, name, category[1][:32] if category else OTHER, tuple(controls), code)
 
 
 _loaded = {}
@@ -112,6 +118,18 @@ def read(file):
 def list_all():
     shaders = [read(p.name) for p in FOLDER.glob("*.glsl")]
     return sorted((s for s in shaders if s), key=lambda s: s.name.casefold())
+
+
+def by_category():
+    """[(category, shaders)]: the known ones first, new ones by name and "Other" at the end."""
+    groups = {}
+    for shader in list_all():
+        # the same category may be typed with different capital letters
+        key = next((c for c in (*CATEGORIES, OTHER, *groups) if c.casefold() == shader.category.casefold()),
+                   shader.category)
+        groups.setdefault(key, []).append(shader)
+    order = {c: i for i, c in enumerate(CATEGORIES)}
+    return sorted(groups.items(), key=lambda g: (g[0] == OTHER, order.get(g[0], len(order)), g[0].casefold()))
 
 
 def new(shader):

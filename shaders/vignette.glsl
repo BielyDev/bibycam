@@ -1,4 +1,5 @@
 // Vignette
+// Category: Light and Lens
 uniform float strength; // Strength [0, 1] = 0.5
 uniform float size; // Bright area [0, 1] = 0.5
 

@@ -171,7 +171,7 @@ QLineEdit, QSpinBox {{ background: {C.field}; color: {C.field_text}; border: 1px
 QSpinBox {{ padding: 3px 6px; }}
 QLineEdit:focus {{ border-color: {C.focus}; }}
 QMenu {{ background: {C.menu}; border: {line} {C.menu_border}; padding: 6px; }}
-QMenu::item {{ padding: 8px 14px; border-radius: 4px; color: {C.menu_text}; }}
+QMenu::item {{ padding: 8px 26px 8px 14px; border-radius: 4px; color: {C.menu_text}; }}
 QMenu::item:selected {{ background: {C.menu_selected}; color: {C.menu_selected_text}; }}
 QMenu::item:disabled {{ color: {C.disabled}; background: transparent; }}
 QMenu::separator {{ height: 1px; background: {C.divider}; margin: 4px 6px; }}
