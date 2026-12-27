@@ -514,6 +514,7 @@ class Output:
     def __init__(self, webcam):
         self.webcam = webcam
         self.errors = {}  # shader errors, by file
+        self.recorder = None  # receives the finished images while recording
         self._gpu = effects.Renderer()
         self._pending, self._arrived, self._stopping = None, threading.Event(), False
         self._ready, self._ready_arrived = None, threading.Event()
@@ -565,6 +566,8 @@ class Output:
             if not engine.stopping.is_set():
                 self.webcam.send(img)
                 engine.deliver(img)
+                if recorder := self.recorder:
+                    recorder.send(img)
         gpu.close()
 
 

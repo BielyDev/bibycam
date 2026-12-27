@@ -140,6 +140,14 @@ QDialog #error, #sectionCard #error {{ color: {C.error}; }}
 #iconButton {{ background: transparent; border: none; border-radius: {C.radius}px; }}
 #iconButton:hover {{ background: {C.hover}; }}
 #sidebar #iconButton:hover {{ background: {C.option_hover}; }}
+#capture {{ background: rgba(0, 0, 0, 150); border: 2px solid rgba(255, 255, 255, 190); border-radius: 24px; }}
+#capture:hover {{ background: rgba(0, 0, 0, 215); border-color: #ffffff; }}
+#capture:focus {{ border-color: {C.focus}; }}
+#recording {{ background: rgba(0, 0, 0, 170); color: #ff8286; border-radius: 12px; padding: 4px 12px;
+              font-weight: 600; }}
+#message {{ background: rgba(0, 0, 0, 200); color: #ffffff; border: none; border-radius: 14px;
+            padding: 7px 14px; }}
+#message:hover {{ background: #000000; }}
 #powerButton {{ background: {C.red}; border: none; border-radius: 24px; }}
 #powerButton:hover {{ background: {C.red_hover}; }}
 #powerButton[off="true"] {{ background: {C.power_on}; }}

@@ -3,12 +3,16 @@
 import ctypes
 import functools
 import os
+import subprocess
 import sys
 import threading
+import time
+from pathlib import Path
 
 import cv2
 from PySide6.QtCore import (
-    QByteArray, QEvent, QLibraryInfo, QPointF, QRectF, QSize, Qt, QTimer, QTranslator, QUrl, Signal)
+    QByteArray, QEvent, QLibraryInfo, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
+    Signal)
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -25,6 +29,7 @@ from capture import (
     ADJUSTMENTS, CONFIG, LIVE_LOOK, PROFILE_KEYS, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
     Webcam, load_config, load_profiles, output_size, set_up_wifi, wifi_address, write_json)
 from i18n import tr
+from recorder import Recorder, save_photo
 from theme import C
 
 NAME = "BiByCam"
@@ -57,13 +62,18 @@ ICONS = {
     "settings": '<circle cx="12" cy="12" r="3.2"/>'
                 '<path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1'
                 'M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/><circle cx="12" cy="12" r="6.6"/>',
+    "photo": '<path d="M4 7h3.5L9.5 4h5l2 3H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4'
+             'a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.6"/>',
+    "record": '<circle cx="12" cy="12" r="7" fill="currentColor"/>',
+    "stop": '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
     "power": '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
 }
 
 
 def pixmap_svg(name, color, size=20, dpr=2):
+    drawing = ICONS[name].replace("currentColor", color)
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{color}" '
-           f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{ICONS[name]}</svg>')
+           f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{drawing}</svg>')
     pm = QPixmap(size * dpr, size * dpr)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
@@ -95,6 +105,22 @@ def app_icon():
     return QIcon(pm)
 
 
+def media_folder(kind):
+    """Windows' own folder for "Pictures" or "Movies", even if it was moved."""
+    place = QStandardPaths.writableLocation(getattr(QStandardPaths.StandardLocation, f"{kind}Location"))
+    return Path(place) / NAME
+
+
+def show_in_folder(path):
+    subprocess.Popen(f'explorer /select,"{path}"')
+
+
+def open_media_folder(kind):
+    folder = media_folder(kind)
+    folder.mkdir(parents=True, exist_ok=True)
+    os.startfile(folder)
+
+
 def label(text, name):
     r = QLabel(text)
     r.setObjectName(name)
@@ -115,7 +141,7 @@ class Video(QWidget):
 
     def __init__(self, radius=0, parent=None):
         super().__init__(parent)
-        self.radius, self.frame = radius, None
+        self.radius, self.frame, self.flash = radius, None, 0.0
 
     def display(self, frame):
         self.frame = frame
@@ -131,6 +157,9 @@ class Video(QWidget):
             p.fillRect(self.rect(), QColor(C.video if self.radius else "#000000"))
             if self.frame is not None:
                 self._paint_frame(p)
+            left = self.flash - time.monotonic()
+            if left > 0:  # a photo was just taken
+                p.fillRect(self.rect(), QColor(255, 255, 255, round(min(left / 0.2, 1) * 170)))
             if self.radius and C.video_border:
                 p.setClipping(False)
                 p.setPen(QPen(QColor(C.video_border), 3))
@@ -552,6 +581,10 @@ class SettingsDialog(QDialog):
         self._button(tr("Detect the cameras again"), tr("Detect"), self._then(main.detect_again),
                      tr("Use it if a camera or quality is missing."))
 
+        self._group(tr("PHOTOS AND VIDEOS"))
+        self._button(tr("Photos folder"), tr("Open"), lambda: open_media_folder("Pictures"))
+        self._button(tr("Videos folder"), tr("Open"), lambda: open_media_folder("Movies"))
+
         self._group(tr("ABOUT"))
         self._button(tr("Shaders folder"), tr("Open"), main.open_folder)
         self._button(f"{NAME} {VERSION}", tr("Website"), lambda: QDesktopServices.openUrl(QUrl(WEBSITE)),
@@ -637,6 +670,7 @@ class MainWindow(QWidget):
         # engine: the latest request; on_air: the one currently providing images
         self.engine = self.last_engine = self.on_air = None
         self.seen = -1
+        self.recorder = None  # the current recording, until its file is ready
         self.clean_window = CleanWindow()
         self.setObjectName("root")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -652,6 +686,9 @@ class MainWindow(QWidget):
         self.clock = QTimer(self, interval=10)
         self.clock.setTimerType(Qt.TimerType.PreciseTimer)
         self.clock.timeout.connect(self.tick)
+        self.message_path = None
+        self.message_timer = QTimer(self, singleShot=True, interval=5000)
+        self.message_timer.timeout.connect(lambda: self.b_message.hide())
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setFocus()
         self.watcher = QTimer(self, interval=700)  # notices shaders edited elsewhere
@@ -693,7 +730,7 @@ class MainWindow(QWidget):
             self.layout().removeWidget(old)
             old.hide()
             old.deleteLater()
-        self.seen, self._state = -1, None  # draw everything again
+        self.seen, self._state, self._capture = -1, None, None  # draw everything again
         self.sync()
         self.show_state()
         for _ in range(4):  # settle the nested layouts now, so they do not show squeezed for a moment
@@ -891,6 +928,27 @@ class MainWindow(QWidget):
         notice.addWidget(self.b_retry, 0, Qt.AlignmentFlag.AlignCenter)
         notice.addWidget(self.b_help, 0, Qt.AlignmentFlag.AlignCenter)
         notice.addStretch()
+
+        # over the image, only in this window: neither the webcam nor the files show it
+        self.b_message = QPushButton(objectName="message")
+        self.b_message.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.b_message.clicked.connect(self._message_clicked)
+        self.b_message.hide()
+        self.l_recording = label("", "recording")
+        self.b_photo = self._round_button("photo", tr("Take a photo"), self.take_photo)
+        self.b_record = self._round_button("record", tr("Record video"), self.toggle_recording)
+        for b in (self.b_photo, self.b_record):
+            b.setObjectName("capture")
+            b.setIconSize(QSize(24, 24))
+        self.b_photo.setIcon(icon("photo", "#ffffff"))
+        self.capture_bar = QWidget()
+        buttons = QHBoxLayout(self.capture_bar)
+        buttons.setContentsMargins(0, 0, 0, 0)
+        buttons.setSpacing(12)
+        buttons.addWidget(self.b_photo)
+        buttons.addWidget(self.b_record)
+        for x in (self.b_message, self.l_recording, self.capture_bar):
+            notice.addWidget(x, 0, Qt.AlignmentFlag.AlignCenter)
 
         strip = QFrame(objectName="strip")
         controls = QVBoxLayout(strip)
@@ -1496,6 +1554,79 @@ class MainWindow(QWidget):
                 if v.isVisible() and not v.window().isMinimized():
                     v.display(m.frame)
         self.show_state()
+        self.show_capture()
+
+    # ---- photo and video
+
+    def take_photo(self):
+        if not self.on_air or self.on_air.frame is None:
+            return
+        try:
+            path = save_photo(self.on_air.frame, media_folder("Pictures"))
+        except OSError as e:
+            self.message(tr("Could not save the photo: {error}").format(error=e))
+            return
+        self.video.flash = time.monotonic() + 0.25
+        self.message(tr("Photo saved. Click to see it"), path)
+
+    def toggle_recording(self):
+        if self.recorder:
+            self.stop_recording()
+        elif self.on_air and self.on_air.output:
+            self.recorder = self.output.recorder = Recorder(
+                media_folder("Movies"), self.on_air.output, int(self.cfg["fps"]))
+            self.b_message.hide()
+        self.show_capture()
+
+    def stop_recording(self):
+        self.output.recorder = None
+        self.recorder.stop()
+
+    def message(self, text, path=None):
+        """Notice over the image; clicking it shows the file."""
+        self.message_path = path
+        self.b_message.setText(text)
+        self.b_message.show()
+        self.message_timer.start()
+
+    def _message_clicked(self):
+        self.b_message.hide()
+        if self.message_path:
+            show_in_folder(self.message_path)
+
+    def show_capture(self):
+        """Buttons and time of the recording; also ends it when there is no more image."""
+        r = self.recorder
+        if r and not self.on_air and self.output.recorder:
+            self.stop_recording()
+        if r and r.finished:
+            self.recorder = self.output.recorder = None
+            if r.error:
+                self.message(tr("Could not record: {error}").format(error=r.error))
+            elif r.path:
+                self.message(tr("Video saved. Click to see it"), r.path)
+            r = None
+        saving = bool(r) and not self.output.recorder
+        text = ""
+        if saving:
+            text = tr("Saving...")
+        elif r and not r.started:
+            text = tr("Preparing...")
+        elif r:
+            minutes, seconds = divmod(r.seconds, 60)
+            text = f"● {minutes:02}:{seconds:02}"
+        current = bool(self.on_air), bool(r), saving, text
+        if current == self._capture:
+            return
+        self._capture = current
+        self.capture_bar.setVisible(bool(self.on_air))
+        self.l_recording.setText(text)
+        self.l_recording.setVisible(bool(text))
+        self.b_record.setEnabled(not saving)
+        self.b_record.setIcon(icon("stop" if r else "record", "#ff5a5f", disabled="#8a8a8a"))
+        tip = tr("Stop recording") if r else tr("Record video")
+        self.b_record.setToolTip(tip)
+        self.b_record.setAccessibleName(tip)
 
     def show_state(self):
         m = self.engine
@@ -1571,6 +1702,9 @@ class MainWindow(QWidget):
         self.save()
         self.hide()
         self.clean_window.close()
+        if self.recorder:
+            self.stop_recording()
+            self.recorder.wait(10)  # finish the file
         if self.last_engine:
             self.last_engine.stop()
             self.last_engine.wait(8)

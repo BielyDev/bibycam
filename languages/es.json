@@ -233,5 +233,17 @@
   "Waves": "Ondas",
   "Water color": "Color del agua",
   "Ghost Trail": "Estela fantasma",
-  "Trail": "Estela"
+  "Trail": "Estela",
+  "PHOTOS AND VIDEOS": "FOTOS Y VIDEOS",
+  "Photos folder": "Carpeta de fotos",
+  "Videos folder": "Carpeta de videos",
+  "Take a photo": "Tomar una foto",
+  "Record video": "Grabar video",
+  "Stop recording": "Detener la grabación",
+  "Could not save the photo: {error}": "No se pudo guardar la foto: {error}",
+  "Photo saved. Click to see it": "Foto guardada. Haz clic para verla",
+  "Video saved. Click to see it": "Video guardado. Haz clic para verlo",
+  "Could not record: {error}": "No se pudo grabar: {error}",
+  "Saving...": "Guardando...",
+  "Preparing...": "Preparando..."
 }

@@ -14,6 +14,7 @@ Use an Android phone's camera as a webcam on Windows, over USB or Wi-Fi, with no
 - Output through the OBS Virtual Camera, for Discord, Zoom, etc.
 - Clean window to capture in OBS
 - Profiles: two built in (Live and Natural) plus your own, with camera, quality, fps, rotation, zoom, image, border and effects, saved automatically
+- Photos and videos with the effects included, saved in the BiByCam folders inside Pictures and Videos (the videos have no sound)
 - Themes (Dark, Light and BiByTuber) and languages (English, Português and Español)
 - Collapsible sections, and the last state is saved automatically
 
@@ -100,6 +101,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 - `face.py`: finds the face for the face effects, with the model in `models/`
 - `border.py`: image shape and frame
 - `obs_webcam.py`: sends images to the OBS Virtual Camera
+- `recorder.py`: photos and video recording
 - `theme.py`: colors and styles of each theme
 - `i18n.py`: interface languages
 - `legacy.py`: converts settings from older versions

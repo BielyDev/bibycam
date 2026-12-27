@@ -233,5 +233,17 @@
   "Waves": "Ondas",
   "Water color": "Cor da água",
   "Ghost Trail": "Rastro fantasma",
-  "Trail": "Rastro"
+  "Trail": "Rastro",
+  "PHOTOS AND VIDEOS": "FOTOS E VÍDEOS",
+  "Photos folder": "Pasta de fotos",
+  "Videos folder": "Pasta de vídeos",
+  "Take a photo": "Tirar foto",
+  "Record video": "Gravar vídeo",
+  "Stop recording": "Parar gravação",
+  "Could not save the photo: {error}": "Não foi possível salvar a foto: {error}",
+  "Photo saved. Click to see it": "Foto salva. Clique para ver",
+  "Video saved. Click to see it": "Vídeo salvo. Clique para ver",
+  "Could not record: {error}": "Não foi possível gravar: {error}",
+  "Saving...": "Salvando...",
+  "Preparing...": "Preparando..."
 }
