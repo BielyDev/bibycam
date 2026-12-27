@@ -1,6 +1,6 @@
-# Câmera do Celular
+# BiByCam
 
-Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca d'água, com ajustes de imagem ao vivo. Interface em PySide6.
+Usa a câmera de um celular Android como webcam no Windows, por USB ou Wi-Fi, sem marca d'água, com ajustes de imagem ao vivo. Interface em PySide6.
 
 ## Recursos
 
@@ -14,7 +14,7 @@ Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca 
 - Saída pela OBS Virtual Camera, para Discord, Zoom etc.
 - Janela limpa para capturar no OBS
 - Perfis: dois prontos (Live e Natural) e os que você criar, com câmera, qualidade, fps, rotação, zoom, imagem e efeitos
-- Último estado salvo automaticamente
+- Seções recolhíveis e último estado salvo automaticamente
 
 ## Requisitos
 
@@ -27,10 +27,17 @@ Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca 
 ## Como usar
 
 1. Conecte o celular por USB e aceite a depuração.
-2. Abra `Abrir Camera.bat`. Na primeira vez, ou quando o `requirements.txt` mudar, ele prepara o ambiente em `%USERPROFILE%\.camera-celular`.
+2. Abra `BiByCam.bat`. Na primeira vez, ou quando o `requirements.txt` mudar, ele prepara o ambiente em `%USERPROFILE%\.camera-celular`.
 3. No aplicativo de vídeo, escolha **OBS Virtual Camera**.
 
 Para usar em uma live, clique no botão **Abrir janela limpa para o OBS** e adicione uma **Captura de janela** no OBS. A janela não pode ficar minimizada.
+
+## Conexão por Wi-Fi (experimental)
+
+1. Conecte o celular pelo cabo, com o PC na mesma rede Wi-Fi.
+2. Clique em **Wi-Fi** e em **Configurar pelo cabo USB**. Quando a imagem aparecer, pode tirar o cabo.
+
+Isso vale até o celular reiniciar. Use só em redes de confiança: enquanto está ativo, o celular aceita pedidos de depuração pela rede. No Wi-Fi, a taxa de dados é limitada a 20 Mbps.
 
 ## Criar um efeito
 
@@ -74,7 +81,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 - `captura.py`: conexão com o celular, decodificação, ajustes de imagem e webcam virtual
 - `efeitos.py`: leitura e execução dos shaders
 - `webcam_obs.py`: envio para a OBS Virtual Camera
-- `camera_celular.py`: interface
+- `bibycam.py`: interface
 
 ## Licença
 

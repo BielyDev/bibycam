@@ -1,6 +1,6 @@
 # Licenças de terceiros
 
-O Câmera do Celular é distribuído sob a [GPL v3](LICENSE), ou qualquer versão posterior. Ele usa os componentes abaixo, cada um com a própria licença. Nenhum deles está incluído neste repositório: são instalados separadamente.
+O BiByCam é distribuído sob a [GPL v3](LICENSE), ou qualquer versão posterior. Ele usa os componentes abaixo, cada um com a própria licença. Nenhum deles está incluído neste repositório: são instalados separadamente.
 
 | Componente | Uso | Licença |
 |---|---|---|

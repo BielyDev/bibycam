@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Camera do Celular: interface."""
+"""BiByCam: interface."""
 import ctypes
 import functools
 import os
 import sys
+import threading
 
 import cv2
-from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -17,9 +18,10 @@ from PySide6.QtWidgets import (
 import aparelho as aparelhos
 import efeitos
 from captura import (
-    AJUSTES, CHAVES_PERFIL, CONFIG, PERFIS, VISUAL_LIVE, Motor, Saida, Webcam, carregar_config,
-    carregar_perfis, gravar, tamanho_saida)
+    AJUSTES, CHAVES_PERFIL, CONFIG, PERFIS, VISUAL_LIVE, ErroCamera, Motor, Saida, Webcam,
+    carregar_config, carregar_perfis, configurar_wifi, endereco_wifi, gravar, tamanho_saida)
 
+NOME = "BiByCam"
 FUNDO, LATERAL, CENTRO, REALCE = "#1e1f22", "#2b2d31", "#313338", "#404249"
 TEXTO, APAGADO, DESTAQUE = "#dbdee1", "#949ba4", "#5865f2"
 VERDE, AMARELO, VERMELHO = "#23a55a", "#f0b232", "#da373c"
@@ -66,6 +68,17 @@ QMenu::item {{ padding: 8px 14px; border-radius: 4px; }}
 QMenu::item:selected {{ background: {DESTAQUE}; color: #ffffff; }}
 QMenu::separator {{ height: 1px; background: {REALCE}; margin: 4px 6px; }}
 #cartao {{ background: #232428; border-radius: 8px; }}
+#virtual {{ background: #232428; border: 1px solid {REALCE}; border-radius: 10px; }}
+#virtual[ativa="true"] {{ border-color: {VERDE}; }}
+#divisoria {{ background: #3a3c43; border: none; }}
+#dobra {{ text-align: left; background: transparent; border: none; border-radius: 6px;
+          padding: 6px 4px; font-size: 12px; font-weight: 700; color: {APAGADO}; }}
+#dobra:hover {{ color: {TEXTO}; }}
+#dobraEfeito {{ text-align: left; background: transparent; border: none; border-radius: 6px;
+                padding: 4px 0; font-weight: 600; }}
+#dobraEfeito:hover {{ color: #ffffff; }}
+#dobra:focus, #dobraEfeito:focus {{ border: 2px solid #00a8fc; }}
+#passos {{ color: {TEXTO}; }}
 #lupa {{ background: transparent; border: none; border-radius: 6px; }}
 #lupa:hover {{ background: {REALCE}; }}
 #desligar {{ background: {VERMELHO}; border: none; border-radius: 24px; }}
@@ -87,6 +100,9 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
 
 ICONES = {
+    "aberta": '<path d="M6 9l6 6 6-6"/>',
+    "fechada": '<path d="M9 6l6 6-6 6"/>',
+    "ajuda": '<circle cx="12" cy="12" r="9"/><path d="M9.2 9a2.9 2.9 0 0 1 5.6 1c0 2-2.8 2.4-2.8 4M12 17.2h.01"/>',
     "novo": '<path d="M12 5v14M5 12h14"/>',
     "opcoes": '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
     "perfil": '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
@@ -190,7 +206,7 @@ class JanelaLimpa(Video):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Câmera do Celular - limpa")
+        self.setWindowTitle(f"{NOME} - limpa")
 
     def ajustar(self, tamanho):
         tela = self.screen().availableGeometry()
@@ -287,6 +303,155 @@ class Seletor(QComboBox):
             p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
 
 
+class Secao(QWidget):
+    """Titulo com seta que mostra ou esconde o conteudo."""
+
+    def __init__(self, titulo, ao_mudar, acao=None):
+        super().__init__()
+        fora = QVBoxLayout(self)
+        fora.setContentsMargins(0, 0, 0, 0)
+        fora.setSpacing(0)
+        topo = QHBoxLayout()
+        self.botao = QPushButton(titulo, objectName="dobra")
+        self.botao.setCheckable(True)
+        self.botao.setIconSize(QSize(16, 16))
+        self.botao.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.botao.clicked.connect(ao_mudar)
+        topo.addWidget(self.botao, 1)
+        if acao:
+            topo.addWidget(acao)
+        fora.addLayout(topo)
+        self.corpo = QWidget(objectName="conteudo")
+        self.dentro = QVBoxLayout(self.corpo)
+        self.dentro.setContentsMargins(4, 8, 4, 6)
+        self.dentro.setSpacing(8)
+        fora.addWidget(self.corpo)
+
+    def abrir(self, aberta):
+        self.botao.setChecked(aberta)
+        self.botao.setIcon(icone("aberta" if aberta else "fechada", APAGADO))
+        self.botao.setToolTip("Esconder" if aberta else "Mostrar")
+        self.corpo.setVisible(aberta)
+
+
+class DialogoUSB(QDialog):
+    """Passo a passo da depuracao USB."""
+
+    PASSOS = (
+        "Abra <b>Configurações &gt; Sobre o telefone</b> e toque 7 vezes em <b>Número da versão</b>. "
+        "Em Samsung, ele fica em <b>Informações do software</b>.",
+        "Volte às Configurações e abra <b>Opções do desenvolvedor</b>. Em alguns celulares, "
+        "fica dentro de <b>Sistema</b>.",
+        "Ative a <b>Depuração USB</b>.",
+        "Conecte o cabo, desbloqueie o celular e toque em <b>Permitir</b>.",
+    )
+
+    def __init__(self, pai):
+        super().__init__(pai)
+        self.setWindowTitle("Depuração USB")
+        self.setFixedWidth(460)
+        d = QVBoxLayout(self)
+        d.setContentsMargins(24, 22, 24, 18)
+        d.setSpacing(12)
+        d.addWidget(rotulo("Como ativar a depuração USB", "titulo"))
+        for n, passo in enumerate(self.PASSOS, 1):
+            t = rotulo(f"{n}. {passo}", "passos")
+            t.setWordWrap(True)
+            d.addWidget(t)
+        nota = rotulo("Alguns cabos servem só para carregar: se o celular não aparecer, tente outro. "
+                      "Permita apenas computadores em que você confia, porque a depuração dá bastante "
+                      "acesso ao celular.", "apagado")
+        nota.setWordWrap(True)
+        d.addWidget(nota)
+        ok = QPushButton("Entendi", objectName="primario")
+        ok.setDefault(True)
+        ok.clicked.connect(self.accept)
+        d.addWidget(ok, 0, Qt.AlignmentFlag.AlignRight)
+        barra_escura(self)
+
+
+class DialogoWifi(QDialog):
+    """Escolhe o endereco do celular na rede, sozinho pelo cabo ou digitado."""
+
+    pronto = Signal(str, str)  # endereco, erro
+
+    def __init__(self, pai, endereco, antes):
+        super().__init__(pai)
+        self.antes = antes  # desliga a camera antes de mexer no adb do celular
+        self.setWindowTitle("Conexão Wi-Fi")
+        self.setFixedWidth(460)
+        d = QVBoxLayout(self)
+        d.setContentsMargins(24, 22, 24, 18)
+        d.setSpacing(10)
+        d.addWidget(rotulo("Conectar por Wi-Fi", "titulo"))
+        self._texto(d, "O celular e o PC precisam estar na mesma rede. O cabo só é necessário para "
+                       "configurar, e de novo sempre que o celular reiniciar.")
+        self.b_cabo = QPushButton("Configurar pelo cabo USB", objectName="primario")
+        self.b_cabo.clicked.connect(self.pelo_cabo)
+        d.addWidget(self.b_cabo)
+        d.addSpacing(6)
+        self._texto(d, "Ou, se já estiver configurado, digite o endereço do celular:")
+        linha = QHBoxLayout()
+        self.campo = QLineEdit(endereco)
+        self.campo.setPlaceholderText("192.168.0.10:5555")
+        self.campo.setAccessibleName("Endereço do celular")
+        self.b_usar = QPushButton("Conectar", objectName="secundario")
+        self.b_usar.clicked.connect(self.pelo_endereco)
+        linha.addWidget(self.campo, 1)
+        linha.addWidget(self.b_usar)
+        d.addLayout(linha)
+        self.aviso = rotulo("", "erro")
+        self.aviso.setWordWrap(True)
+        d.addWidget(self.aviso)
+        self._texto(d, "Use só em redes de confiança: enquanto ativo, o celular aceita pedidos de "
+                       "depuração pela rede. Reiniciar o celular desativa.")
+        for b in (self.b_cabo, self.b_usar):
+            b.setAutoDefault(False)
+        self.campo.returnPressed.connect(self.pelo_endereco)
+        self.pronto.connect(self._terminou)
+        barra_escura(self)
+
+    def _texto(self, d, texto):
+        t = rotulo(texto, "apagado")
+        t.setWordWrap(True)
+        d.addWidget(t)
+
+    def pelo_endereco(self):
+        self.endereco = endereco_wifi(self.campo.text())
+        if self.endereco:
+            self.accept()
+        else:
+            self.aviso.setText("Digite um endereço como 192.168.0.10:5555.")
+
+    def pelo_cabo(self):
+        self.setEnabled(False)
+        self.aviso.setText("")
+        self.b_cabo.setText("Configurando...")
+        esperar = self.antes()
+
+        def trabalho():
+            try:
+                esperar()
+                self.pronto.emit(configurar_wifi(), "")
+            except ErroCamera as e:
+                self.pronto.emit("", str(e))
+            except Exception as e:
+                self.pronto.emit("", f"Erro inesperado: {e}")
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _terminou(self, endereco, erro):
+        self.setEnabled(True)
+        self.b_cabo.setText("Configurar pelo cabo USB")
+        self.aviso.setText(erro)
+        if endereco:
+            self.endereco = endereco
+            self.accept()
+
+    def reject(self):
+        if self.isEnabled():  # nao fecha no meio da configuracao
+            super().reject()
+
+
 class Dialogo(QDialog):
     """Pergunta curta. Com `validar`, pede um nome; sem, so confirma."""
 
@@ -357,9 +522,9 @@ class Janela(QWidget):
         self.limpa = JanelaLimpa()
         self.setObjectName("raiz")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setWindowTitle("Câmera do Celular")
-        self.resize(1180, 700)
-        self.setMinimumSize(940, 520)
+        self.setWindowTitle(NOME)
+        self.resize(1240, 760)
+        self.setMinimumSize(1000, 540)
 
         base = QHBoxLayout(self)
         base.setContentsMargins(0, 0, 0, 0)
@@ -447,7 +612,7 @@ class Janela(QWidget):
         cima = QVBoxLayout()
         cima.setContentsMargins(10, 18, 10, 10)
         cima.setSpacing(3)
-        titulo = rotulo("Câmera do Celular", "titulo")
+        titulo = rotulo(NOME, "titulo")
         titulo.setContentsMargins(8, 0, 0, 14)
         cima.addWidget(titulo)
 
@@ -516,6 +681,20 @@ class Janela(QWidget):
         self.c_camera.activated.connect(lambda _: self.trocar_camera(self.c_camera.currentData()))
         topo.addWidget(self.c_camera)
         topo.addStretch()
+        self.grupo_conexao = QButtonGroup(self)
+        self.b_conexao = {}
+        for tipo, texto, dica in (("usb", "USB", "Cabo USB: melhor qualidade e menos atraso"),
+                                  ("wifi", "Wi-Fi", "Sem cabo, com um pouco menos de qualidade")):
+            b = QPushButton(texto, objectName="segmento")
+            b.setCheckable(True)
+            b.setFixedWidth(68)
+            b.setToolTip(dica)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=0, t=tipo: self.trocar_conexao(t))
+            self.grupo_conexao.addButton(b)
+            self.b_conexao[tipo] = b
+            topo.addWidget(b)
+        topo.addWidget(self._lupa("ajuda", "Como ativar a depuração USB", self.ajuda_usb))
         c.addLayout(topo)
 
         self.video = Video(raio=10)
@@ -534,8 +713,13 @@ class Janela(QWidget):
         self.b_tentar = QPushButton("Tentar de novo", objectName="primario")
         self.b_tentar.setCursor(Qt.CursorShape.PointingHandCursor)
         self.b_tentar.clicked.connect(self.iniciar)
+        self.b_ajuda = QPushButton(objectName="secundario")
+        self.b_ajuda.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.b_ajuda.clicked.connect(lambda: self.abrir_wifi() if self.motor and self.motor.erro_tipo == "wifi"
+                                     else self.ajuda_usb())
         aviso.addSpacing(8)
         aviso.addWidget(self.b_tentar, 0, Qt.AlignmentFlag.AlignCenter)
+        aviso.addWidget(self.b_ajuda, 0, Qt.AlignmentFlag.AlignCenter)
         aviso.addStretch()
 
         zoom = QHBoxLayout()
@@ -576,25 +760,58 @@ class Janela(QWidget):
         c.addLayout(barra)
         return w
 
+    def _secao(self, titulo, acao=None):
+        """Secao recolhivel do painel da direita; lembra se estava fechada."""
+        s = self.secoes[titulo] = Secao(titulo, lambda: self.dobrar(titulo), acao)
+        linha = QFrame(objectName="divisoria")
+        linha.setFixedHeight(1)
+        self.painel.addWidget(linha)
+        self.painel.addWidget(s)
+        return s.dentro
+
+    def _cartao_virtual(self):
+        cartao = self.q_virtual = QFrame(objectName="virtual")
+        c = QVBoxLayout(cartao)
+        c.setContentsMargins(16, 14, 14, 14)
+        c.setSpacing(8)
+        topo = QHBoxLayout()
+        topo.setSpacing(10)
+        desenho = QLabel()
+        desenho.setPixmap(pixmap_svg("camera", "#ffffff", 22))
+        topo.addWidget(desenho)
+        topo.addWidget(rotulo("Câmera virtual", "titulo"), 1)
+        self.i_webcam = Interruptor()
+        self.i_webcam.setAccessibleName("Câmera virtual")
+        self.i_webcam.clicked.connect(self.ligar_webcam)
+        topo.addWidget(self.i_webcam)
+        c.addLayout(topo)
+        self.l_webcam = rotulo("", "apagado")
+        self.l_webcam.setWordWrap(True)
+        c.addWidget(self.l_webcam)
+        return cartao
+
     def _ajustes(self):
         rolagem = QScrollArea(objectName="ajustes")
-        rolagem.setFixedWidth(280)
+        rolagem.setFixedWidth(328)
         rolagem.setWidgetResizable(True)
         rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         w = QWidget(objectName="conteudo")
         rolagem.setWidget(w)
-        a = QVBoxLayout(w)
-        a.setContentsMargins(18, 20, 18, 18)
-        a.setSpacing(8)
+        self.secoes = {}
+        a = self.painel = QVBoxLayout(w)
+        a.setContentsMargins(16, 16, 16, 20)
+        a.setSpacing(12)
+        a.addWidget(self._cartao_virtual())
 
-        a.addWidget(rotulo("QUALIDADE", "secao"))
+        v = self._secao("VÍDEO")
+        v.addWidget(QLabel("Qualidade"))
         self.c_qualidade = Seletor()
+        self.c_qualidade.setAccessibleName("Qualidade")
         self.c_qualidade.activated.connect(
             lambda _: self.mudar("qualidade", self.c_qualidade.currentText(), True))
-        a.addWidget(self.c_qualidade)
-        a.addSpacing(8)
-
-        a.addWidget(rotulo("QUADROS POR SEGUNDO", "secao"))
+        v.addWidget(self.c_qualidade)
+        v.addSpacing(8)
+        v.addWidget(QLabel("Quadros por segundo"))
         linha = QHBoxLayout()
         linha.setSpacing(6)
         self.grupo_fps = QButtonGroup(self)
@@ -607,55 +824,48 @@ class Janela(QWidget):
             self.grupo_fps.addButton(b)
             self.b_fps[f] = b
             linha.addWidget(b)
-        a.addLayout(linha)
-        a.addSpacing(8)
+        v.addLayout(linha)
 
-        a.addWidget(rotulo("IMAGEM", "secao"))
+        v = self._secao("IMAGEM")
+        v.setSpacing(16)
         self.barras, self.valores = {}, {}
         for nome, (texto, minimo, maximo) in AJUSTES.items():
-            topo = QHBoxLayout()
-            topo.addWidget(QLabel(texto))
-            topo.addStretch()
-            self.valores[nome] = rotulo("", "valor")
-            topo.addWidget(self.valores[nome])
-            a.addLayout(topo)
             s = self.barras[nome] = Deslizante(round(minimo * 100), round(maximo * 100))
             s.setAccessibleName(texto)
             s.valueChanged.connect(lambda v, n=nome: self.mudar(n, v / 100))
-            a.addWidget(s)
-        a.addSpacing(8)
+            self.valores[nome] = rotulo("", "valor")
+            v.addLayout(self._controle(QLabel(texto), self.valores[nome], s))
 
-        topo = QHBoxLayout()
-        topo.addWidget(rotulo("EFEITOS", "secao"))
-        topo.addStretch()
         self.b_efeito = self._lupa("novo", "Adicionar efeito")
         self.b_efeito.clicked.connect(lambda: self.menu_efeitos().popup(
             self.b_efeito.mapToGlobal(self.b_efeito.rect().bottomLeft())))
-        topo.addWidget(self.b_efeito)
-        a.addLayout(topo)
+        v = self._secao("EFEITOS", self.b_efeito)
         self.l_efeitos = rotulo("", "apagado")
         self.l_efeitos.setWordWrap(True)
-        a.addWidget(self.l_efeitos)
+        v.addWidget(self.l_efeitos)
         self.lista_efeitos = QVBoxLayout()
-        self.lista_efeitos.setSpacing(8)
-        a.addLayout(self.lista_efeitos)
+        self.lista_efeitos.setSpacing(10)
+        v.addLayout(self.lista_efeitos)
         self.cartoes, self._forma_efeitos = [], None
-        a.addSpacing(8)
-
-        a.addWidget(rotulo("SAÍDA", "secao"))
-        linha = QHBoxLayout()
-        linha.addWidget(QLabel("Webcam virtual"))
-        linha.addStretch()
-        self.i_webcam = Interruptor()
-        self.i_webcam.setAccessibleName("Webcam virtual")
-        self.i_webcam.clicked.connect(self.ligar_webcam)
-        linha.addWidget(self.i_webcam)
-        a.addLayout(linha)
-        self.l_webcam = rotulo("", "apagado")
-        self.l_webcam.setWordWrap(True)
-        a.addWidget(self.l_webcam)
         a.addStretch()
         return rolagem
+
+    def _controle(self, nome, valor, barra):
+        """Nome e valor em cima, barra embaixo."""
+        bloco = QVBoxLayout()
+        bloco.setSpacing(6)
+        topo = QHBoxLayout()
+        topo.addWidget(nome)
+        topo.addStretch()
+        topo.addWidget(valor)
+        bloco.addLayout(topo)
+        bloco.addWidget(barra)
+        return bloco
+
+    def dobrar(self, nome):
+        fechadas = self.cfg["recolhidas"]
+        self.mudar("recolhidas", [n for n in fechadas if n != nome] if nome in fechadas
+                   else [*fechadas, nome])
 
     # ---- ajustes
 
@@ -676,6 +886,9 @@ class Janela(QWidget):
             b.setVisible(not cam or f in cam.fps)
         self.b_fps[c["fps"]].setChecked(True)
         self.b_espelhar.setChecked(c["espelhar"])
+        self.b_conexao[c["conexao"]].setChecked(True)
+        for nome, secao in self.secoes.items():
+            secao.abrir(nome not in c["recolhidas"])
         tem_luz = bool(cam and cam.lanterna)
         self.b_lanterna.setEnabled(tem_luz)
         self.b_lanterna.setChecked(tem_luz and c["lanterna"])
@@ -738,6 +951,35 @@ class Janela(QWidget):
         self.sincronizar()
         self.salvar_depois.start()
 
+    # ---- conexao
+
+    def ajuda_usb(self):
+        DialogoUSB(self).exec()
+
+    def trocar_conexao(self, tipo):
+        if tipo == "wifi" and not self.cfg["wifi"]:
+            self.abrir_wifi()
+        elif tipo != self.cfg["conexao"]:
+            self.mudar("conexao", tipo, True)
+        self.sincronizar()  # desfaz o clique se a pessoa cancelou
+
+    def abrir_wifi(self):
+        parou = False
+
+        def antes():
+            nonlocal parou
+            parou, motor = True, self.ultimo_motor
+            if self.motor:
+                self.desligar()
+            return motor.esperar if motor else lambda: None
+
+        d = DialogoWifi(self, self.cfg["wifi"], antes)
+        if d.exec():
+            self.mudar_varios({"conexao": "wifi", "wifi": d.endereco})
+            self.iniciar()
+        elif parou:
+            self.iniciar()  # volta para como estava
+
     # ---- efeitos
 
     def menu_efeitos(self):
@@ -793,8 +1035,11 @@ class Janela(QWidget):
             self.cartoes = [self._cartao(i, e, s) for i, (e, s) in enumerate(zip(lista, shaders))]
             for cartao, *_ in self.cartoes:
                 self.lista_efeitos.addWidget(cartao)
-        for e, (_, chave, barras, _erro) in zip(lista, self.cartoes):
+        for e, (_, dobra, corpo, chave, barras, _erro) in zip(lista, self.cartoes):
             chave.setChecked(e["ligado"])
+            aberto = "efeito:" + e["arquivo"] not in self.cfg["recolhidas"]
+            corpo.setVisible(aberto and bool(barras))
+            dobra.setIcon(icone("aberta" if aberto else "fechada", APAGADO))
             for controle, barra, numero in barras:
                 v = efeitos.valor(e, controle)
                 barra.blockSignals(True)
@@ -806,11 +1051,16 @@ class Janela(QWidget):
     def _cartao(self, i, efeito, shader):
         cartao = QFrame(objectName="cartao")
         c = QVBoxLayout(cartao)
-        c.setContentsMargins(12, 8, 8, 8)
-        c.setSpacing(4)
+        c.setContentsMargins(10, 8, 8, 10)
+        c.setSpacing(6)
         topo = QHBoxLayout()
-        nome = QLabel(shader.nome if shader else efeito["arquivo"])
-        nome.setStyleSheet("font-weight: 600;")
+        nome = QPushButton(shader.nome if shader else efeito["arquivo"], objectName="dobraEfeito")
+        nome.setIconSize(QSize(16, 16))
+        nome.setMinimumWidth(40)
+        nome.setToolTip("Mostrar ou esconder os controles")
+        nome.setCursor(Qt.CursorShape.PointingHandCursor)
+        nome.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        nome.clicked.connect(lambda: self.dobrar("efeito:" + efeito["arquivo"]))
         chave = Interruptor()
         chave.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         chave.setAccessibleName(f"Ligar {nome.text()}")
@@ -825,23 +1075,22 @@ class Janela(QWidget):
         erro.setWordWrap(True)
         erro.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         c.addWidget(erro)
+        corpo = QWidget()
+        dentro = QVBoxLayout(corpo)
+        dentro.setContentsMargins(6, 4, 6, 2)
+        dentro.setSpacing(12)
         barras = []
         for controle in shader.controles if shader else ():
-            linha = QHBoxLayout()
-            linha.setContentsMargins(0, 0, 6, 0)
-            linha.addWidget(rotulo(controle.rotulo, "apagado"))
-            linha.addStretch()
             numero = rotulo("", "valor")
-            linha.addWidget(numero)
-            c.addLayout(linha)
             faixa = controle.maximo - controle.minimo
             barra = Deslizante(0, 100, padrao=round((controle.padrao - controle.minimo) / faixa * 100))
             barra.setAccessibleName(f"{nome.text()}: {controle.rotulo}")
             barra.valueChanged.connect(lambda v, k=controle, f=faixa: self.mudar_efeito(i, valores={
                 **self.cfg["efeitos"][i]["valores"], k.nome: round(k.minimo + v / 100 * f, 4)}))
-            c.addWidget(barra)
+            dentro.addLayout(self._controle(rotulo(controle.rotulo, "apagado"), numero, barra))
             barras.append((controle, barra, numero))
-        return cartao, chave, barras, erro
+        c.addWidget(corpo)
+        return cartao, nome, corpo, chave, barras, erro
 
     def mostrar_erros_efeitos(self):
         erros = self.saida.erros
@@ -899,7 +1148,7 @@ class Janela(QWidget):
         try:
             gravar(PERFIS, novos)
         except OSError as e:
-            QMessageBox.warning(self, "Câmera do Celular", f"Não consegui salvar os perfis: {e}")
+            QMessageBox.warning(self, NOME, f"Não consegui salvar os perfis: {e}")
             return
         self.perfis = novos
         self.cfg["perfil"] = ativo
@@ -923,12 +1172,15 @@ class Janela(QWidget):
         self.motor = self.ultimo_motor = Motor(self.cfg, self.saida, self.ultimo_motor, self.opcoes)
         self.mostrar_estado()
 
+    def desligar(self):
+        self.motor.encerrar()
+        self.motor = self.no_ar = None
+        self.webcam.pausar()
+        self.mostrar_estado()
+
     def alternar(self):
         if self.motor and not self.motor.erro:
-            self.motor.encerrar()
-            self.motor = self.no_ar = None
-            self.webcam.pausar()
-            self.mostrar_estado()
+            self.desligar()
         else:
             self.iniciar()
 
@@ -960,33 +1212,47 @@ class Janela(QWidget):
 
     def mostrar_estado(self):
         m = self.motor
-        aviso = ajuda = detalhe = ""
+        aviso = ajuda = detalhe = extra = ""
+        por_usb = self.cfg["conexao"] == "usb"
         if not m:
             cor, estado, aviso = "#80848e", "Desligada", "Câmera desligada"
             ajuda = "Use o botão verde para ligar."
         elif m.erro:
             self.no_ar = None
             self.webcam.pausar()
-            cor, estado, aviso, ajuda = VERMELHO, "Sem imagem", "Não consegui abrir a câmera", m.erro
+            cor, estado, ajuda = VERMELHO, "Sem imagem", m.erro
+            aviso = {"usb": "Conecte o celular pelo cabo USB", "autorizar": "Autorize este computador",
+                     "wifi": "Celular não encontrado no Wi-Fi"}.get(m.erro_tipo, "Não consegui abrir a câmera")
+            if m.erro_tipo == "usb":
+                ajuda = "Para usar o cabo, a depuração USB precisa estar ativada no celular."
+                extra = "Como ativar a depuração USB"
+            elif m.erro_tipo == "wifi":
+                ajuda += " Se ele foi reiniciado, configure de novo pelo cabo."
+                extra = "Configurar Wi-Fi"
         elif m.numero == 0 and self.no_ar:
             cor, estado, detalhe = AMARELO, "Trocando...", "A imagem já volta"
         elif m.numero == 0:
             cor, estado, aviso = AMARELO, "Conectando", "Conectando ao celular..."
+            ajuda = "A depuração USB precisa estar ativada no celular." if por_usb else self.cfg["wifi"]
         else:
             cor, estado = VERDE, "Ao vivo"
             detalhe = f"{m.saida[0]}×{m.saida[1]}" + (f"  •  {m.fps} fps" if m.fps else "")
+            detalhe += "  •  " + ("USB" if por_usb else "Wi-Fi")
+        no_ar = self.webcam.estado == "ativa"
         if not self.cfg["webcam"]:
-            webcam = "Desligada."
+            webcam = "Desligada. Ligue para usar a imagem no Discord, Zoom, OBS etc."
         elif self.webcam.estado == "ocupada":
             webcam = "Ocupada. Pare a câmera virtual no OBS."
         elif self.webcam.estado == "ausente":
             webcam = "Não encontrei a webcam do OBS. Instale o OBS Studio."
         elif self.webcam.estado == "falhou":
-            webcam = "O Windows não deixou abrir a webcam virtual. Tentando de novo..."
+            webcam = "O Windows não deixou abrir a câmera virtual. Tentando de novo..."
+        elif no_ar:
+            webcam = "No ar. Nos outros programas, escolha <b>OBS Virtual Camera</b>."
         else:
-            webcam = "Escolha “OBS Virtual Camera” no Discord, Zoom etc."
+            webcam = "Começa assim que a imagem do celular chegar."
 
-        atual = (cor, estado, detalhe, aviso, ajuda, webcam)
+        atual = (cor, estado, detalhe, aviso, ajuda, extra, webcam, no_ar)
         if atual == getattr(self, "_estado", None):
             return
         self._estado = atual
@@ -999,7 +1265,11 @@ class Janela(QWidget):
         self.l_aviso.setVisible(bool(aviso))
         self.l_ajuda.setVisible(bool(ajuda))
         self.b_tentar.setVisible(bool(m and m.erro))
+        self.b_ajuda.setVisible(bool(extra))
+        self.b_ajuda.setText(extra)
         self.l_webcam.setText(webcam)
+        self.q_virtual.setProperty("ativa", no_ar)
+        self.q_virtual.style().polish(self.q_virtual)
         if aviso:
             self.video.mostrar(None)
             self.limpa.mostrar(None)
@@ -1025,7 +1295,7 @@ class Janela(QWidget):
 
 def main():
     # agrupa a janela com o proprio icone na barra de tarefas
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CameraCelular")
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(NOME)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setStyleSheet(ESTILO)

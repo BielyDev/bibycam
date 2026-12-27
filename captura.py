@@ -27,6 +27,7 @@ from webcam_obs import Ausente, Ocupada, WebcamOBS
 CONFIG = Path(__file__).with_name("config.json")
 PERFIS = Path(__file__).with_name("perfis.json")
 SEM_JANELA = subprocess.CREATE_NO_WINDOW
+BITRATE_WIFI = 20_000_000  # acima disso, muitas redes engasgam
 
 AJUSTES = {  # nome: (rotulo, minimo, maximo)
     "brilho": ("Brilho", -0.5, 0.5),
@@ -38,14 +39,23 @@ AJUSTES = {  # nome: (rotulo, minimo, maximo)
 VISUAL_LIVE = dict(brilho=0.0, gama=-0.10, contraste=0.15, saturacao=-0.35, temperatura=0.0)
 PADRAO = dict(
     camera="0", qualidade="1080p 16:9", fps="30",
-    espelhar=True, girar="0", lanterna=False, webcam=True, zoom=0, perfil="Live", efeitos=[], **VISUAL_LIVE,
+    espelhar=True, girar="0", lanterna=False, webcam=True, zoom=0, perfil="Live", efeitos=[], conexao="usb", wifi="", recolhidas=[],
+    **VISUAL_LIVE,
 )
-# o que um perfil salvo guarda; lanterna e webcam ficam de fora de proposito
+# o que um perfil salvo guarda; lanterna, webcam e conexao ficam de fora de proposito
 CHAVES_PERFIL = ("camera", "qualidade", "fps", "girar", "espelhar", "zoom", "efeitos", *AJUSTES)
 
 
 # versoes antigas guardavam o nome da camera do Galaxy A54 em vez do numero
 NOMES_ANTIGOS = {"Traseira principal": "0", "Frontal": "1", "Traseira aberta": "2"}
+
+
+def endereco_wifi(texto):
+    """Confere e completa "ip" ou "ip:porta". None se nao servir."""
+    m = re.fullmatch(r"\s*(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\s*", texto)
+    if not m or any(int(n) > 255 for n in m[1].split(".")) or not 0 < int(m[2] or 5555) < 65536:
+        return None
+    return f"{m[1]}:{m[2] or 5555}"
 
 
 def validar(salvo):
@@ -63,6 +73,10 @@ def validar(salvo):
         cfg["girar"] = "0"
     cfg["zoom"] = min(max(cfg["zoom"], -40), aparelhos.ZOOM_MAX)
     cfg["efeitos"] = efeitos.validar(cfg["efeitos"])
+    cfg["wifi"] = endereco_wifi(cfg["wifi"]) or ""
+    if cfg["conexao"] != "wifi" or not cfg["wifi"]:
+        cfg["conexao"] = "usb"
+    cfg["recolhidas"] = [x for x in cfg["recolhidas"] if isinstance(x, str)]
     for nome, (_, minimo, maximo) in AJUSTES.items():
         cfg[nome] = min(max(cfg[nome], minimo), maximo)
     return cfg
@@ -172,7 +186,11 @@ class Decodificador:
 # ---------------------------------------------------------------- celular
 
 class ErroCamera(Exception):
-    pass
+    """tipo diz a interface que ajuda mostrar: "usb", "autorizar", "wifi" ou ""."""
+
+    def __init__(self, texto, tipo=""):
+        super().__init__(texto)
+        self.tipo = tipo
 
 
 @functools.cache
@@ -193,6 +211,37 @@ def achar_scrcpy():
     raise ErroCamera("Não encontrei o scrcpy instalado.")
 
 
+def _rodar_adb(adb, *args, tempo=20):
+    return subprocess.run([adb, *args], capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", creationflags=SEM_JANELA, timeout=tempo)
+
+
+def configurar_wifi():
+    """Com o celular no cabo, liga o adb por Wi-Fi e devolve o endereco.
+
+    Reinicia o adb do celular: a camera precisa estar desligada. Vale ate o celular reiniciar.
+    """
+    celular = Celular()
+    rede = celular._adb("shell", "ip -f inet addr show wlan0")
+    ip = re.search(r"inet (\d+(?:\.\d+){3})", rede)
+    if not ip:
+        raise ErroCamera("O celular não está conectado a uma rede Wi-Fi.")
+    endereco = endereco_wifi(ip[1])
+    celular._adb("tcpip", "5555")
+    limite = time.monotonic() + 15
+    while True:
+        time.sleep(1)
+        try:
+            celular._achar_wifi(endereco)
+            return endereco
+        except ErroCamera as e:
+            if time.monotonic() > limite:
+                if e.tipo == "autorizar":
+                    raise
+                raise ErroCamera("O celular não respondeu pelo Wi-Fi. Confira se ele e o PC estão na "
+                                 "mesma rede e se o roteador não isola os aparelhos.") from None
+
+
 class Celular:
     """Uma transmissao de video do celular, lida por um socket local.
 
@@ -204,9 +253,10 @@ class Celular:
     enviados = set()  # celulares que ja receberam o servidor nesta execucao
     conhecidos = {}  # serial -> Aparelho
 
-    def __init__(self):
+    def __init__(self, wifi=""):
         self.adb, self.servidor, self.versao = achar_scrcpy()
-        self.serial = self._achar_usb()
+        self.wifi = wifi
+        self.serial = self._achar_wifi(wifi) if wifi else self._achar_usb()
         self.log = []
         self.porta = self.proc = self.sock = self.controle = None
         if self.serial not in self.enviados:
@@ -254,19 +304,31 @@ class Celular:
         threading.Thread(target=self._ler_log, daemon=True).start()
 
     def _achar_usb(self):
-        saida = subprocess.run([self.adb, "devices", "-l"], capture_output=True, text=True,
-                               creationflags=SEM_JANELA, timeout=20).stdout
+        saida = _rodar_adb(self.adb, "devices", "-l").stdout
         linhas = [l.split() for l in saida.splitlines()[1:] if l.strip()]
-        prontos = [l[0] for l in linhas if len(l) > 1 and l[1] == "device"]
-        if prontos:
-            return next((s for s in prontos if ":" not in s), prontos[0])
-        if any("unauthorized" in l for l in linhas):
-            raise ErroCamera("Aceite a depuração USB na tela do celular.")
-        raise ErroCamera("Celular não encontrado. Confira o cabo e a depuração USB.")
+        # celulares por Wi-Fi aparecem como ip:porta ou adb-...._adb-tls-connect
+        cabo = [l for l in linhas if len(l) > 1 and ":" not in l[0] and "_adb-tls" not in l[0]]
+        for l in cabo:
+            if l[1] == "device":
+                return l[0]
+        if any(l[1] == "unauthorized" for l in cabo):
+            raise ErroCamera("Desbloqueie o celular e toque em Permitir no aviso de depuração USB.", "autorizar")
+        raise ErroCamera("Não encontrei nenhum celular no cabo USB.", "usb")
+
+    def _achar_wifi(self, endereco):
+        try:
+            saida = _rodar_adb(self.adb, "connect", endereco, tempo=8).stdout
+            estado = _rodar_adb(self.adb, "-s", endereco, "get-state", tempo=5)
+        except subprocess.TimeoutExpired:
+            saida, estado = "", None
+        if estado and estado.returncode == 0 and estado.stdout.strip() == "device":
+            return endereco
+        if "authenticate" in saida or (estado and "unauthorized" in estado.stderr):
+            raise ErroCamera("Desbloqueie o celular e toque em Permitir no aviso de depuração.", "autorizar")
+        raise ErroCamera(f"Não encontrei o celular em {endereco}.", "wifi")
 
     def _adb(self, *args):
-        r = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", creationflags=SEM_JANELA, timeout=20)
+        r = _rodar_adb(self.adb, "-s", self.serial, *args)
         if r.returncode:
             raise ErroCamera(f"Falha no adb: {(r.stderr or r.stdout).strip()[:150]}")
         return r.stdout
@@ -464,7 +526,7 @@ class Motor:
         self.parar = threading.Event()
         self.quadro, self.numero = None, 0
         self.bruto, self.chegou, self.falha_ajuste = None, threading.Event(), None
-        self.erro, self.saida, self.fps = None, None, 0
+        self.erro, self.erro_tipo, self.saida, self.fps = None, "", None, 0
         self.contagem, self.inicio = 0, time.monotonic()
         self.celular = self.aparelho = self.camera = None
         self.thread = threading.Thread(target=self._rodar, daemon=True)
@@ -506,12 +568,15 @@ class Motor:
     def _rodar(self):
         celular = ajustador = None
         try:
-            celular = self.celular = Celular()
+            wifi = self.cfg["wifi"] if self.cfg["conexao"] == "wifi" else ""
+            celular = self.celular = Celular(wifi)
             aparelho = celular.detectar()
             cfg = aparelhos.adaptar(self.cfg, aparelho)
             self.camera = aparelho.camera(cfg["camera"])
             self.aparelho = aparelho  # a interface adapta a configuracao dela ao ver isto
             larg, alt, bitrate = self.camera.qualidades()[cfg["qualidade"]]
+            if wifi:
+                bitrate = min(bitrate, BITRATE_WIFI)
             self.lanterna = cfg["lanterna"] and self.camera.lanterna
             self.zoom = cfg["zoom"]
             celular.iniciar(aparelho.codec, self.opcoes or dict(
@@ -542,6 +607,7 @@ class Motor:
                     self.chegou.set()
         except Exception as e:
             if not self.parar.is_set():
+                self.erro_tipo = getattr(e, "tipo", "")
                 if isinstance(e, TimeoutError):
                     self.erro = "O celular parou de enviar imagem."
                 else:
