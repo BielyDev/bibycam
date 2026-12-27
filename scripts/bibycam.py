@@ -1743,9 +1743,18 @@ class MainWindow(QWidget):
         QApplication.quit()
 
 
+def raise_priority():
+    """Keep the camera smooth while a game or a recording fills the processor."""
+    kernel32 = ctypes.WinDLL("kernel32")
+    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel32.SetPriorityClass.argtypes = ctypes.c_void_p, ctypes.c_uint32
+    kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), 0x8000)  # above normal
+
+
 def main():
     # group the window under its own icon in the taskbar
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"BielyDev.{NAME}")
+    raise_priority()
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setWindowIcon(app_icon())

@@ -184,7 +184,8 @@ def process(frame, output, cfg, adjustment, converter):
     width, height = output
     if cfg["rotation"] in ("90", "270"):
         width, height = height, width
-    img = converter.reformat(frame, width=width, height=height, format="bgr24").to_ndarray()
+    # more threads would spend almost twice the processor to save 1 ms
+    img = converter.reformat(frame, width=width, height=height, format="bgr24", threads=4).to_ndarray()
     rotate_code = {"90": cv2.ROTATE_90_CLOCKWISE, "180": cv2.ROTATE_180,
             "270": cv2.ROTATE_90_COUNTERCLOCKWISE}.get(cfg["rotation"])
     if rotate_code is not None:
