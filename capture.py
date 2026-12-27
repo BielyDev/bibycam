@@ -45,7 +45,7 @@ LIVE_LOOK = dict(brightness=0.0, gamma=-0.10, contrast=0.15, saturation=-0.35, t
 DEFAULTS = dict(
     camera="0", quality="1080p 16:9", fps="30", zoom=0, rotation="0", mirror=True, torch=False,
     profile="Live", effects=[], webcam=True, connection="usb", wifi="", wifi_mbps=20,
-    start_camera=True, on_top=False, collapsed=[], language="en", theme="dark",
+    start_camera=True, on_top=False, collapsed=[], language="en", theme=theme.DEFAULT_THEME,
     **border.DEFAULTS, **LIVE_LOOK,
 )
 # what a saved profile keeps; flashlight, webcam and connection are left out on purpose
@@ -82,7 +82,7 @@ def validate(saved):
     if cfg["language"] not in i18n.available():
         cfg["language"] = "en"
     if cfg["theme"] not in theme.THEMES:
-        cfg["theme"] = "dark"
+        cfg["theme"] = DEFAULTS["theme"]
     if cfg["wifi_mbps"] not in WIFI_MBPS:
         cfg["wifi_mbps"] = 20
     cfg["collapsed"] = [x for x in cfg["collapsed"] if isinstance(x, str)]

@@ -29,7 +29,29 @@ _DARK = dict(
     power_on="#248046", power_on_hover="#1a6334", link="#6cb6ff",
 )
 
+DEFAULT_THEME = "damasco"  # Apricot, the colors of the app icon
 THEMES = {
+    "damasco": {
+        **_DARK,
+        "name": "Apricot", "title_bar": "#20181C", "center": "#382B30", "sidebar": "#2C2227",
+        "footer": "#241B20", "panel": "#2C2227", "dialog": "#2C2227", "inner": "#241B20",
+        "inner_border": "#372A30", "virtual_border": "#554048", "text": "#F6E6E1", "strong": "#FFF4EC",
+        "muted": "#CEB5B3", "card_text": "#F6E6E1", "card_strong": "#FFF4EC", "card_muted": "#CEB5B3",
+        "field": "#1F181C", "field_text": "#FFF4EC", "field_muted": "#CEB5B3",
+        "field_border": "#755660", "selected": "#FFA578", "selected_text": "#371B25",
+        "item_hover": "#423037", "item_selected": "#57343E", "fold_text": "#CEB5B3",
+        "fold_hover": "#FFF4EC", "primary": "#FFA578", "primary_hover": "#FFBC96",
+        "primary_text": "#371B25", "primary_border": "#FFA578", "option": "#48343B",
+        "option_hover": "#62444C", "option_text": "#FFF4EC", "round": "#2C2227",
+        "round_hover": "#543840", "round_icon": "#FFE2CE", "round_selected": "#FFA578",
+        "round_selected_icon": "#371B25", "round_disabled": "#382B30", "disabled": "#93777F",
+        "hover": "#543840", "track": "#71515B", "fill": "#FFA578", "handle": "#FFF0DB",
+        "switch_off": "#987F87", "divider": "#503B43", "scroll": "#77555E", "focus": "#FFC39D",
+        "menu": "#23191D", "menu_text": "#FFF4EC", "menu_border": "#533943", "menu_selected": "#FFA578",
+        "menu_selected_text": "#371B25", "video": "#171316", "video_text": "#FFF4EC",
+        "video_muted": "#C9AFAC", "idle": "#AF9499", "power_on": "#267455", "power_on_hover": "#318460",
+        "link": "#FFA578",
+    },
     "dark": _DARK,
     "light": {
         **_DARK, "name": "Light", "dark": False,
@@ -89,11 +111,11 @@ THEMES = {
     },
 }
 
-C = SimpleNamespace(**_DARK)
+C = SimpleNamespace(**THEMES[DEFAULT_THEME])
 
 
 def use(key):
-    C.__dict__.update(THEMES.get(key, _DARK))
+    C.__dict__.update(THEMES.get(key, THEMES[DEFAULT_THEME]))
 
 
 def stylesheet():
