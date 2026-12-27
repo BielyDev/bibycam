@@ -1,0 +1,314 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""GLSL effects applied on the graphics card.
+
+Each file in shaders/ is a Shadertoy-style effect (mainImage function).
+Lines like these become controls in the panel:
+
+    uniform float strength; // Strength [0, 1] = 0.5
+    uniform vec3 tint; // Color = #ff8800
+"""
+import re
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import moderngl
+import numpy as np
+
+from border import valid_color, rgb
+
+FOLDER = Path(__file__).with_name("shaders")
+
+VERTEX_SHADER = """#version 330
+out vec2 uv;
+void main() {
+    uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+}"""
+# The image arrives with its first row on top; effects see Y pointing up, as in Shadertoy.
+COPY_SHADER = """#version 330
+uniform sampler2D source;
+in vec2 uv;
+out vec4 color;
+void main() { color = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).bgr, 1.0); }"""
+SHADER_HEADER = """#version 330
+uniform sampler2D iChannel0;  // image
+uniform sampler2D iPrevious;  // this effect's result on the previous frame
+uniform vec3 iResolution;
+uniform float iTime;
+uniform float iTimeDelta;
+uniform int iFrame;
+uniform vec4 iMouse;
+out vec4 _output;
+#line 1
+"""
+SHADER_FOOTER = """
+void main() {
+    vec4 c = vec4(0.0);
+    mainImage(c, gl_FragCoord.xy);
+    _output = vec4(clamp(c.rgb, 0.0, 1.0), 1.0);
+}"""
+
+_NUM = r"\s*(-?\d*\.?\d+)\s*"
+_UNIFORM = re.compile(r"^[ \t]*uniform[ \t]+(float|vec3)[ \t]+(\w+)[ \t]*;[ \t]*(?://[ \t]*(.*))?$", re.M)
+_COLOR = re.compile(r"^(.*?)\s*=\s*(#[0-9a-fA-F]{6})$")
+_DETAIL = re.compile(rf"^(.*?)\s*\[{_NUM},{_NUM}\]\s*(?:={_NUM})?$")
+
+
+@dataclass(frozen=True)
+class Control:
+    name: str
+    label: str
+    minimum: float
+    maximum: float
+    default: float | str
+    color: bool = False  # default and value are "#rrggbb"
+
+
+@dataclass(frozen=True)
+class Shader:
+    file: str
+    name: str
+    controls: tuple
+    code: str
+
+
+def parse(file, code):
+    title = re.match(r"\s*//[ \t]*(\S.*)", code)
+    name = title.group(1).strip()[:32] if title else Path(file).stem.replace("_", " ").capitalize()
+    controls = []
+    for kind, var, comment in _UNIFORM.findall(code):
+        if kind == "vec3":
+            if d := _COLOR.match(comment.strip()):  # without a default color it is not a control
+                controls.append(Control(var, d[1] or var, 0, 1, d[2].lower(), True))
+            continue
+        d = _DETAIL.match(comment.strip())
+        text, a, b, p = d.groups() if d else (comment.strip(), "0", "1", None)
+        a, b = float(a), float(b)
+        if a >= b:
+            a, b = 0.0, 1.0
+        p = float(p) if p is not None else (a + b) / 2
+        controls.append(Control(var, text or var, a, b, min(max(p, a), b)))
+    return Shader(file, name, tuple(controls), code)
+
+
+_loaded = {}
+
+
+def read(file):
+    """Read a shader, re-reading only when the file changes. None if it does not exist."""
+    path = FOLDER / file
+    try:
+        stamp = path.stat().st_mtime_ns
+        if file not in _loaded or _loaded[file][0] != stamp:
+            _loaded[file] = stamp, parse(file, path.read_text("utf-8-sig", "replace"))
+        return _loaded[file][1]
+    except OSError:
+        return None
+
+
+def list_all():
+    shaders = [read(p.name) for p in FOLDER.glob("*.glsl")]
+    return sorted((s for s in shaders if s), key=lambda s: s.name.casefold())
+
+
+def new(shader):
+    return {"file": shader.file, "enabled": True,
+            "values": {c.name: c.default for c in shader.controls}}
+
+
+def validate(items):
+    """Keep only well-formed effects, from the settings or a profile."""
+    valid = []
+    for e in items if isinstance(items, list) else []:
+        if not isinstance(e, dict) or not isinstance(e.get("file"), str):
+            continue
+        if Path(e["file"]).name != e["file"] or not e["file"].endswith(".glsl"):
+            continue
+        values = e.get("values") if isinstance(e.get("values"), dict) else {}
+        valid.append({"file": e["file"], "enabled": e.get("enabled") is not False,
+                     "values": {str(k): v if isinstance(v, str) else float(v) for k, v in values.items()
+                                 if type(v) in (int, float) or (type(v) is str and valid_color(v, None))}})
+    return valid
+
+
+def value(effect, control):
+    v = effect["values"].get(control.name, control.default)
+    if control.color:
+        return valid_color(v, control.default)
+    if isinstance(v, str):  # the file changed from color to number
+        v = control.default
+    return min(max(v, control.minimum), control.maximum)
+
+
+def _summarize(error, code):
+    if "mainImage" not in code:
+        return "The mainImage function is missing."
+    lines = [l.strip() for l in str(error).splitlines() if "error" in l.lower() and "(" in l]
+    text = lines[0] if lines else str(error).strip().splitlines()[-1]
+    match = re.match(r"\d+\((\d+)\)\s*:\s*(.*)", text) or re.match(r"ERROR: \d+:(\d+):\s*(.*)", text)
+    return (f"Line {match.group(1)}: {match.group(2)}" if match else text)[:200]
+
+
+class Renderer:
+    """Apply the effects in sequence. Must be created, used and closed in the same thread."""
+
+    def __init__(self):
+        self.errors = {}  # file -> message ("" applies to all)
+        self.ctx = None
+        self.size = None
+        self.programs = {}  # file -> (attempted shader, working program, vao)
+        self.history = {}  # (position, file) -> [current, previous]
+        self.started = self.before = time.monotonic()
+        self.frame_count = 0
+        self.check_at = 0.0
+
+    def prepare(self):
+        """Open the graphics card before the first use, which can be slow."""
+        try:
+            self._open()
+        except Exception as e:
+            self._give_up(e)
+
+    def _give_up(self, error):
+        self.close()
+        self.errors = {"": f"The graphics card rejected the effects: {error}"[:200]}
+
+    def apply(self, img, items):
+        active_effects = [(i, e) for i, e in enumerate(items) if e["enabled"]]
+        if not active_effects or (self.ctx is None and "" in self.errors):
+            return img
+        try:
+            return self._render(img, active_effects)
+        except Exception as e:
+            self._give_up(e)
+            return img
+
+    def _open(self):
+        self.ctx = moderngl.create_context(standalone=True, require=330)
+        self.copy_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=COPY_SHADER)
+        self.vao_copia = self.ctx.vertex_array(self.copy_program, [])
+
+    def _texture(self, bits="f2"):
+        t = self.ctx.texture(self.size, 4, dtype=bits)
+        t.repeat_x = t.repeat_y = False
+        f = self.ctx.framebuffer([t])
+        f.clear()
+        return t, f
+
+    def _resize(self, size):
+        self._release_textures()
+        self.size = size
+        self.input_texture = self.ctx.texture(size, 3, alignment=1)
+        self.input_texture.repeat_x = self.input_texture.repeat_y = False
+        self.swap = [self._texture(), self._texture()]
+        self.final = self._texture("f1")
+        self.buffer = np.empty((size[1], size[0], 4), np.uint8)
+
+    def _release_textures(self):
+        if self.size:
+            for t, f in (*self.swap, self.final, *(p for h in self.history.values() for p in h)):
+                f.release()
+                t.release()
+            self.input_texture.release()
+        self.history, self.size = {}, None
+
+    def _program(self, file, check):
+        """Compile when the file changes. On error, keep using the last good version."""
+        current = self.programs.get(file)
+        if current and not check:
+            return current[1], current[2]
+        shader = read(file)
+        if current and shader is current[0]:
+            return current[1], current[2]
+        prog, vao = (current[1], current[2]) if current else (None, None)
+        errors = dict(self.errors)
+        if shader is None:
+            errors[file] = "The file is no longer in the shaders folder."
+        else:
+            code = re.sub(r"^[ \t]*#version.*$", "", shader.code, flags=re.M)
+            try:
+                new_program = self.ctx.program(
+                    vertex_shader=VERTEX_SHADER, fragment_shader=SHADER_HEADER + code + SHADER_FOOTER)
+                new_vao = self.ctx.vertex_array(new_program, [])
+                if prog:
+                    vao.release()
+                    prog.release()
+                prog, vao = new_program, new_vao
+                errors.pop(file, None)
+            except moderngl.Error as e:
+                errors[file] = _summarize(e, code)
+        self.errors = errors  # replaced as a whole: the interface reads it from another thread
+        self.programs[file] = shader, prog, vao
+        return prog, vao
+
+    def _render(self, img, active_effects):
+        if self.ctx is None:
+            self._open()
+        height, width = img.shape[:2]
+        if self.size != (width, height):
+            self._resize((width, height))
+        now = time.monotonic()
+        check = now >= self.check_at
+        if check:
+            self.check_at = now + 0.5
+        default = {"iResolution": (width, height, 1.0), "iTime": now - self.started,
+                  "iTimeDelta": now - self.before, "iFrame": self.frame_count,
+                  "iChannel0": 0, "iPrevious": 1}
+        self.before = now
+        self.frame_count += 1
+
+        self.input_texture.write(img)
+        self.input_texture.use(0)
+        self.swap[0][1].use()
+        self.vao_copia.render(moderngl.TRIANGLES, 3)
+        source, turn = self.swap[0][0], 1
+        used = set()
+        for position, effect in active_effects:
+            prog, vao = self._program(effect["file"], check)
+            if not prog:
+                continue
+            shader = self.programs[effect["file"]][0]
+            values = dict(effect["values"])
+            if shader:
+                values = {c.name: value(effect, c) for c in shader.controls}
+            for name, v in {**values, **default}.items():
+                if name in prog:
+                    prog[name].value = tuple(n / 255 for n in rgb(v)) if isinstance(v, str) else v
+            source.use(0)
+            if "iPrevious" in prog:
+                key = position, effect["file"]
+                used.add(key)
+                if key not in self.history:
+                    self.history[key] = [self._texture(), self._texture()]
+                pair = self.history[key]
+                pair.reverse()
+                pair[1][0].use(1)
+                target = pair[0]
+            else:
+                target = self.swap[turn]
+                turn = 1 - turn
+            target[1].use()
+            vao.render(moderngl.TRIANGLES, 3)
+            source = target[0]
+        for key in set(self.history) - used:
+            for t, f in self.history.pop(key):
+                f.release()
+                t.release()
+
+        source.use(0)
+        self.final[1].use()
+        self.vao_copia.render(moderngl.TRIANGLES, 3)
+        self.final[1].read_into(self.buffer, components=4, alignment=1)
+        return cv2.cvtColor(self.buffer, cv2.COLOR_BGRA2BGR)
+
+    def close(self):
+        if self.ctx:
+            try:
+                self._release_textures()
+                self.ctx.release()
+            except Exception:
+                pass
+        self.ctx = self.size = None
+        self.programs, self.history = {}, {}

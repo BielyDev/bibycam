@@ -1,0 +1,679 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Phone camera capture (USB or Wi-Fi), image adjustments and virtual webcam.
+
+Uses the scrcpy server on the phone. Requires scrcpy and OBS Studio to be installed.
+"""
+import functools
+import json
+import random
+import re
+import shutil
+import socket
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import av
+import cv2
+import numpy as np
+from av.codec.hwaccel import HWAccel
+from av.video.reformatter import VideoReformatter
+
+import device as devices
+import border
+import effects
+import legacy
+from obs_webcam import NotInstalled, Busy, ObsWebcam
+
+CONFIG = Path(__file__).with_name("config.json")
+PROFILES = Path(__file__).with_name("profiles.json")
+NO_WINDOW = subprocess.CREATE_NO_WINDOW
+WIFI_MBPS = (10, 20, 30, 40)  # many networks stutter above 20
+
+ADJUSTMENTS = {  # name: (label, minimum, maximum)
+    "brightness": ("Brightness", -0.5, 0.5),
+    "gamma": ("Gamma", -1.0, 1.0),
+    "contrast": ("Contrast", -0.5, 1.0),
+    "saturation": ("Saturation", -1.0, 1.0),
+    "temperature": ("Temperature", -1.0, 1.0),
+}
+LIVE_LOOK = dict(brightness=0.0, gamma=-0.10, contrast=0.15, saturation=-0.35, temperature=0.0)
+DEFAULTS = dict(
+    camera="0", quality="1080p 16:9", fps="30", zoom=0, rotation="0", mirror=True, torch=False,
+    profile="Live", effects=[], webcam=True, connection="usb", wifi="", wifi_mbps=20,
+    start_camera=True, on_top=False, collapsed=[],
+    **border.DEFAULTS, **LIVE_LOOK,
+)
+# what a saved profile keeps; flashlight, webcam and connection are left out on purpose
+PROFILE_KEYS = ("camera", "quality", "fps", "rotation", "mirror", "zoom", "effects",
+                *border.DEFAULTS, *ADJUSTMENTS)
+
+
+def wifi_address(text):
+    """Check and complete "ip" or "ip:port". None if invalid."""
+    m = re.fullmatch(r"\s*(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\s*", text)
+    if not m or any(int(n) > 255 for n in m[1].split(".")) or not 0 < int(m[2] or 5555) < 65536:
+        return None
+    return f"{m[1]}:{m[2] or 5555}"
+
+
+def validate(saved):
+    """Fill in the defaults and fix values that do not suit any phone.
+
+    Whatever depends on the camera is adjusted later, by device.adapt().
+    """
+    cfg = dict(DEFAULTS)
+    cfg.update({k: v for k, v in saved.items() if k in DEFAULTS and type(v) is type(DEFAULTS[k])})
+    cfg["quality"] = cfg["quality"].strip() or DEFAULTS["quality"]
+    if cfg["fps"] not in devices.FPS:
+        cfg["fps"] = "30"
+    if cfg["rotation"] not in ("0", "90", "180", "270"):
+        cfg["rotation"] = "0"
+    cfg["zoom"] = min(max(cfg["zoom"], -40), devices.ZOOM_MAX)
+    cfg["effects"] = effects.validate(cfg["effects"])
+    border.validate(cfg)
+    cfg["wifi"] = wifi_address(cfg["wifi"]) or ""
+    if cfg["connection"] != "wifi" or not cfg["wifi"]:
+        cfg["connection"] = "usb"
+    if cfg["wifi_mbps"] not in WIFI_MBPS:
+        cfg["wifi_mbps"] = 20
+    cfg["collapsed"] = [x for x in cfg["collapsed"] if isinstance(x, str)]
+    for name, (_, minimum, maximum) in ADJUSTMENTS.items():
+        cfg[name] = min(max(cfg[name], minimum), maximum)
+    return cfg
+
+
+def _read(file):
+    try:
+        data = json.loads(file.read_text("utf-8"))
+        if isinstance(data, dict):
+            return data
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        pass
+    try:  # keep the broken file instead of overwriting it
+        file.replace(file.with_suffix(".broken.json"))
+    except OSError:
+        pass
+    return {}
+
+
+def write_json(file, data):
+    """Write to a temporary file and swap, so it is never left half-written."""
+    temporary = file.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False), "utf-8")
+    temporary.replace(file)
+
+
+def _keep_old(file):
+    """Keep a copy of a converted file. The profiles one is removed, so it is only converted once."""
+    try:
+        shutil.copyfile(file, file.with_suffix(".old.json"))
+        if file != CONFIG:
+            file.unlink()
+    except OSError:
+        pass
+
+
+def load_config():
+    data = _read(CONFIG)
+    if legacy.is_old(data):
+        _keep_old(CONFIG)
+        data = legacy.convert(data)
+    return validate(data)
+
+
+def load_profiles():
+    stored = _read(PROFILES)
+    old = PROFILES.with_name(legacy.PROFILES_FILE)
+    if old.exists():
+        stored.update({n: legacy.convert(p) for n, p in _read(old).items() if isinstance(p, dict)})
+        try:
+            write_json(PROFILES, stored)
+            _keep_old(old)
+        except OSError:
+            pass  # tries again next time
+    profiles = {}
+    for name, data in stored.items():
+        if isinstance(data, dict):
+            cfg = validate(data)
+            profiles[name] = {k: cfg[k] for k in PROFILE_KEYS}
+    return profiles
+
+
+# ---------------------------------------------------------------- image
+
+def build_adjustment(cfg):
+    """Return (BGR per-channel table, saturation matrix). Scale similar to OBS."""
+    x = np.arange(256, dtype=np.float32) / 255
+    g, c = cfg["gamma"], cfg["contrast"]
+    exponent = 1 - g if g < 0 else 1 / (1 + g)
+    gain = 1 / (1 - c) if c < 0 else 1 + c
+    t = cfg["temperature"] * 0.25
+    channels = []
+    for mult in (1 - t, 1.0, 1 + t):  # B, G, R
+        y = np.power(np.clip(x * mult, 0, 1), exponent)
+        y = (y - 0.5) * gain + 0.5 + cfg["brightness"]
+        channels.append(np.clip(y * 255 + 0.5, 0, 255).astype(np.uint8))
+    table = np.stack(channels, axis=-1).reshape(1, 256, 3)
+    s = 1 + cfg["saturation"]
+    luma = np.array([0.0722, 0.7152, 0.2126], dtype=np.float32)
+    matrix = np.eye(3, dtype=np.float32) * s + (1 - s) * np.tile(luma, (3, 1))
+    return table, matrix
+
+
+def output_size(width, height, rotation):
+    """Limit the shorter side to 1080, with dimensions that are multiples of 4."""
+    if rotation in ("90", "270"):
+        width, height = height, width
+    scale = min(1.0, 1080 / min(width, height))
+    return int(width * scale) // 4 * 4, int(height * scale) // 4 * 4
+
+
+def process(frame, output, cfg, adjustment, converter):
+    width, height = output
+    if cfg["rotation"] in ("90", "270"):
+        width, height = height, width
+    img = converter.reformat(frame, width=width, height=height, format="bgr24").to_ndarray()
+    rotate_code = {"90": cv2.ROTATE_90_CLOCKWISE, "180": cv2.ROTATE_180,
+            "270": cv2.ROTATE_90_COUNTERCLOCKWISE}.get(cfg["rotation"])
+    if rotate_code is not None:
+        img = cv2.rotate(img, rotate_code)
+    if cfg["mirror"]:
+        img = cv2.flip(img, 1)
+    table, matrix = adjustment
+    img = cv2.LUT(img, table)
+    if cfg["saturation"]:
+        img = cv2.transform(img, matrix)
+    return np.ascontiguousarray(img)
+
+
+class Decoder:
+    def __init__(self, codec="h265"):
+        name = {"h265": "hevc"}.get(codec, codec)
+        try:
+            self.ctx = av.CodecContext.create(name, "r", hwaccel=HWAccel("d3d11va"))
+        except Exception:
+            self.ctx = av.CodecContext.create(name, "r")
+
+    def feed(self, data):
+        frames = []
+        for packet in self.ctx.parse(data):
+            try:
+                frames += self.ctx.decode(packet)
+            except av.error.InvalidDataError:
+                pass
+        return frames
+
+
+# ---------------------------------------------------------------- phone
+
+class CameraError(Exception):
+    """kind tells the interface which help to show: "usb", "authorize", "wifi" or ""."""
+
+    def __init__(self, text, kind=""):
+        super().__init__(text)
+        self.kind = kind
+
+
+@functools.cache
+def find_scrcpy():
+    """Return (adb, server, version)."""
+    folders = [Path.home() / "scoop/apps/scrcpy/current"]
+    exe = shutil.which("scrcpy")
+    if exe:
+        folders.append(Path(exe).resolve().parent)
+    for folder in folders:
+        adb, server, prog = folder / "adb.exe", folder / "scrcpy-server", folder / "scrcpy.exe"
+        if adb.exists() and server.exists() and prog.exists():
+            text = subprocess.run([prog, "--version"], capture_output=True, text=True,
+                                   creationflags=NO_WINDOW, timeout=15).stdout
+            version = re.search(r"scrcpy (\S+)", text)
+            if version:
+                return str(adb), str(server), version.group(1)
+    raise CameraError("scrcpy is not installed.")
+
+
+def _run_adb(adb, *args, timeout=20):
+    return subprocess.run([adb, *args], capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", creationflags=NO_WINDOW, timeout=timeout)
+
+
+def set_up_wifi():
+    """With the phone on the cable, turn on adb over Wi-Fi and return the address.
+
+    Restarts the phone's adb: the camera must be off. Lasts until the phone restarts.
+    """
+    phone = Phone()
+    network = phone._adb("shell", "ip -f inet addr show wlan0")
+    ip = re.search(r"inet (\d+(?:\.\d+){3})", network)
+    if not ip:
+        raise CameraError("The phone is not connected to a Wi-Fi network.")
+    address = wifi_address(ip[1])
+    phone._adb("tcpip", "5555")
+    deadline = time.monotonic() + 15
+    while True:
+        time.sleep(1)
+        try:
+            phone._find_wifi(address)
+            return address
+        except CameraError as e:
+            if time.monotonic() > deadline:
+                if e.kind == "authorize":
+                    raise
+                raise CameraError("The phone did not answer over Wi-Fi. Check that it and the PC are on the "
+                                 "same network and that the router does not isolate devices.") from None
+
+
+class Phone:
+    """A video stream from the phone, read from a local socket.
+
+    The server only opens the camera after both sockets connect. That makes it possible
+    to prepare a new stream while the previous one still uses the camera.
+    """
+
+    REMOTE_PATH = "/data/local/tmp/bibycam-server.jar"
+    sent = set()  # phones that already received the server in this run
+    known = {}  # serial -> Device
+
+    def __init__(self, wifi=""):
+        self.adb, self.server, self.version = find_scrcpy()
+        self.wifi = wifi
+        self.serial = self._find_wifi(wifi) if wifi else self._find_usb()
+        self.log = []
+        self.port = self.proc = self.sock = self.control = None
+        if self.serial not in self.sent:
+            self._adb("push", self.server, self.REMOTE_PATH)
+            self.sent.add(self.serial)
+
+    def _command(self, **args):
+        return (f"CLASSPATH={self.REMOTE_PATH} app_process / com.genymobile.scrcpy.Server {self.version} "
+                + " ".join(f"{k}={v}" for k, v in args.items()))
+
+    def detect(self):
+        """Find the phone's cameras. Only queries it the first time or after an update."""
+        if self.serial in self.known:
+            return self.known[self.serial]
+        sdk, model, system = (self._adb(
+            "shell", "getprop ro.build.version.sdk; getprop ro.product.model; getprop ro.build.fingerprint"
+        ).splitlines() + [""] * 3)[:3]
+        if sdk.strip().isdigit() and int(sdk) < 31:
+            raise CameraError("This phone has an old Android version. Android 12 or newer is required.")
+        system = f"{system.strip()} scrcpy-{self.version}"
+        found = devices.recall(self.serial, system)
+        if not found:
+            listing = self._adb("shell", self._command(
+                list_encoders="true", list_camera_sizes="true", cleanup="false") + " 2>&1")
+            found = devices.parse(listing, self._adb("shell", "dumpsys media.camera"), model.strip())
+            if not found:
+                self.sent.discard(self.serial)
+                raise CameraError("The phone did not report any camera this app can use.")
+        devices.store(self.serial, system, found)
+        self.known[self.serial] = found
+        return found
+
+    def start(self, codec, options):
+        """Start the server on the phone, without opening the camera yet."""
+        scid = f"{random.getrandbits(31):08x}"
+        self.port = int(self._adb("forward", "tcp:0", f"localabstract:scrcpy_{scid}").strip())
+        command = self._command(
+            scid=scid, log_level="info", tunnel_forward="true", audio="false", control="true",
+            clipboard_autosync="false", power_on="false", cleanup="false", raw_stream="true",
+            send_dummy_byte="true", video_codec=codec, **options)
+        self.proc = subprocess.Popen(
+            [self.adb, "-s", self.serial, "shell", command], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+        threading.Thread(target=self._read_log, daemon=True).start()
+
+    def _find_usb(self):
+        output = _run_adb(self.adb, "devices", "-l").stdout
+        lines = [l.split() for l in output.splitlines()[1:] if l.strip()]
+        # phones on Wi-Fi are listed as ip:port or adb-...._adb-tls-connect
+        cable = [l for l in lines if len(l) > 1 and ":" not in l[0] and "_adb-tls" not in l[0]]
+        for l in cable:
+            if l[1] == "device":
+                return l[0]
+        if any(l[1] == "unauthorized" for l in cable):
+            raise CameraError("Unlock the phone and tap Allow on the USB debugging prompt.", "authorize")
+        raise CameraError("No phone found on the USB cable.", "usb")
+
+    def _find_wifi(self, address):
+        try:
+            output = _run_adb(self.adb, "connect", address, timeout=8).stdout
+            state = _run_adb(self.adb, "-s", address, "get-state", timeout=5)
+        except subprocess.TimeoutExpired:
+            output, state = "", None
+        if state and state.returncode == 0 and state.stdout.strip() == "device":
+            return address
+        if "authenticate" in output or (state and "unauthorized" in state.stderr):
+            raise CameraError("Unlock the phone and tap Allow on the debugging prompt.", "authorize")
+        raise CameraError(f"Phone not found at {address}.", "wifi")
+
+    def _adb(self, *args):
+        r = _run_adb(self.adb, "-s", self.serial, *args)
+        if r.returncode:
+            raise CameraError(f"adb failed: {(r.stderr or r.stdout).strip()[:150]}")
+        return r.stdout
+
+    def _read_log(self):
+        for line in self.proc.stdout:
+            self.log.append(line.rstrip())
+            del self.log[:-60]
+
+    def prepare(self, stopping):
+        """Connect the video socket. adb accepts the connection before the server exists,
+        so keep trying until the byte that confirms the link arrives."""
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline and not stopping.is_set():
+            if self.proc.poll() is not None:
+                break
+            s = None
+            try:
+                s = socket.create_connection(("127.0.0.1", self.port), timeout=2)
+                if s.recv(1):
+                    self.sock = s
+                    return
+            except OSError:
+                pass
+            if s:
+                s.close()
+            time.sleep(0.05)
+        if not stopping.is_set():
+            raise self.error()
+
+    def open_camera(self):
+        """Connect the control socket, which lets the server open the camera."""
+        self.control = socket.create_connection(("127.0.0.1", self.port), timeout=2)
+        self.control.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.sock.settimeout(8)
+
+    def set_torch(self, on):
+        self.control.sendall(bytes([18, on]))
+
+    def change_zoom(self, steps):
+        self.control.sendall(bytes([19 if steps > 0 else 20]) * abs(steps))
+
+    def error(self):
+        time.sleep(0.3)  # let the rest of the log arrive
+        self.sent.discard(self.serial)  # push the server again on the next try
+        text = "\n".join(self.log)
+        if "CAMERA_IN_USE" in text or "Higher-priority" in text or "Camera error" in text:
+            return CameraError("The camera is in use. Close scrcpy, DroidCam or Phone Link.")
+        errors = [l for l in self.log if "ERROR" in l]
+        return CameraError(errors[0][:160] if errors else "The phone stream stopped.")
+
+    def interrupt(self):
+        """Unblock a read in progress, from another thread."""
+        if self.sock:
+            try:
+                self.sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def close(self):
+        for s in (self.sock, self.control):
+            if s:
+                s.close()
+        if self.proc and self.proc.poll() is None:
+            try:
+                self.proc.wait(1.5)
+            except subprocess.TimeoutExpired:
+                self.proc.terminate()
+        if self.port:
+            subprocess.run([self.adb, "-s", self.serial, "forward", "--remove", f"tcp:{self.port}"],
+                           capture_output=True, creationflags=NO_WINDOW)
+
+
+# ---------------------------------------------------------------- webcam
+
+class Webcam:
+    """Virtual webcam that stays on air while the phone camera is switched."""
+
+    def __init__(self):
+        self.state = "off"  # off | active | busy | missing | failed
+        self.on = False
+        self._cam = self._last = None
+        self._sent_at = self._retry_at = 0.0
+        self._lock = threading.Lock()
+        self._stopping = threading.Event()
+        threading.Thread(target=self._repeat, daemon=True).start()
+
+    def switch(self, on):
+        with self._lock:
+            self.on, self._retry_at = on, 0.0
+            if not on:
+                self._release()
+
+    def send(self, img):
+        with self._lock:
+            self._last = img
+            self._send(img)
+
+    def pause(self):
+        """Camera is off: release the webcam until another image arrives."""
+        with self._lock:
+            self._release()
+
+    def close(self):
+        self._stopping.set()
+        self.switch(False)
+
+    def _send(self, img):
+        now = time.monotonic()
+        if not self.on:
+            return
+        height, width = img.shape[:2]
+        if self._cam and (self._cam.width, self._cam.height) != (width, height):
+            self._cam.close()
+            self._cam = None
+        if not self._cam:
+            if now < self._retry_at:
+                return
+            try:
+                self._cam = ObsWebcam(width, height)
+            except (Busy, NotInstalled, OSError) as e:
+                self.state = {Busy: "busy", NotInstalled: "missing"}.get(type(e), "failed")
+                self._retry_at = now + 1
+                return
+            self.state = "active"
+        self._cam.send(img)
+        self._sent_at = now
+
+    def _repeat(self):
+        """Send the last frame again when the camera is slow, so the call does not drop."""
+        while not self._stopping.wait(0.1):
+            with self._lock:
+                if self._cam and self._last is not None and time.monotonic() - self._sent_at > 0.15:
+                    self._send(self._last)
+
+    def _release(self):
+        if self._cam:
+            self._cam.close()
+        self._cam = self._last = None
+        self.state = "off"
+
+
+# ---------------------------------------------------------------- output
+
+class Output:
+    """Apply effects and border and deliver the image. Lives as long as the app is open."""
+
+    def __init__(self, webcam):
+        self.webcam = webcam
+        self.errors = {}  # shader errors, by file
+        self._pending, self._arrived, self._stopping = None, threading.Event(), False
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def send(self, engine, img, cfg):
+        self._pending = engine, img, cfg  # only the latest: avoids building up delay
+        self._arrived.set()
+
+    def close(self):
+        self._stopping = True
+        self._arrived.set()
+        self._thread.join(3)
+
+    def _run(self):
+        gpu, painter = effects.Renderer(), border.BorderPainter()
+        gpu.prepare()
+        while True:
+            self._arrived.wait()
+            self._arrived.clear()
+            if self._stopping:
+                break
+            engine, img, cfg = self._pending
+            if engine.stopping.is_set():
+                continue
+            img = painter.apply(gpu.apply(img, cfg["effects"]), cfg)
+            self.errors = gpu.errors
+            if not engine.stopping.is_set():
+                self.webcam.send(img)
+                engine.deliver(img)
+        gpu.close()
+
+
+# ---------------------------------------------------------------- engine
+
+class Engine:
+    """Run the capture in a thread and keep the last finished frame.
+
+    Camera, quality and fps apply on opening; the rest changes live through update().
+    The previous engine is only stopped when this one is ready to open the camera.
+    """
+
+    def __init__(self, cfg, target, previous=None, options=None):
+        self.cfg, self.adjustment = dict(cfg), build_adjustment(cfg)
+        self.target, self.previous, self.options = target, previous, options
+        self.stopping = threading.Event()
+        self.frame, self.number = None, 0
+        self.raw, self.arrived, self.adjust_error = None, threading.Event(), None
+        self.error, self.error_kind, self.output, self.fps = None, "", None, 0
+        self.count, self.started = 0, time.monotonic()
+        self.phone = self.device = self.camera = None
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def update(self, cfg):
+        self.adjustment = build_adjustment(cfg)
+        self.cfg = dict(cfg)
+
+    def deliver(self, img):
+        """Receive the finished image back, effects included."""
+        self.frame, self.output = img, (img.shape[1], img.shape[0])
+        self.number += 1
+        self.count += 1
+        now = time.monotonic()
+        if now - self.started >= 1:
+            self.fps = round(self.count / (now - self.started))
+            self.count, self.started = 0, now
+
+    def stop(self):
+        self.stopping.set()
+        self.arrived.set()
+        if self.phone:
+            self.phone.interrupt()
+        if self.previous:
+            self.previous.stop()
+
+    def wait(self, timeout=10):
+        self.thread.join(timeout)
+        if self.previous:
+            self.previous.wait(timeout)
+
+    def _stop_previous(self):
+        if self.previous:
+            self.previous.stop()
+            self.previous.wait()
+            self.previous = None
+
+    def _run(self):
+        phone = adjuster = None
+        try:
+            wifi = self.cfg["wifi"] if self.cfg["connection"] == "wifi" else ""
+            phone = self.phone = Phone(wifi)
+            device = phone.detect()
+            cfg = devices.adapt(self.cfg, device)
+            self.camera = device.camera(cfg["camera"])
+            self.device = device  # the interface adapts its settings when it sees this
+            width, height, bitrate = self.camera.qualities()[cfg["quality"]]
+            if wifi:
+                bitrate = min(bitrate, self.cfg["wifi_mbps"] * 1_000_000)
+            self.torch = cfg["torch"] and self.camera.torch
+            self.zoom = cfg["zoom"]
+            phone.start(device.codec, self.options or dict(
+                video_source="camera", camera_id=self.camera.id,
+                camera_size=f"{width}x{height}", video_bit_rate=bitrate,
+                **({"camera_fps": cfg["fps"]} if self.camera.fps else {}),
+                camera_torch=str(self.torch).lower(),
+                camera_zoom=f"{devices.ZOOM_STEP ** self.zoom:.4f}"))
+            phone.prepare(self.stopping)
+            if self.stopping.is_set():
+                return
+            self._stop_previous()
+            phone.open_camera()
+            dec = Decoder(device.codec)
+            adjuster = threading.Thread(target=self._adjust_loop, args=(phone,), daemon=True)
+            adjuster.start()
+            while not self.stopping.is_set():
+                data = phone.sock.recv(1 << 20)
+                if self.adjust_error:
+                    raise self.adjust_error
+                if not data:
+                    if self.stopping.is_set():
+                        break
+                    raise phone.error()
+                frames = dec.feed(data)
+                if frames:
+                    self.raw = frames[-1]  # only the latest: avoids building up delay
+                    self.arrived.set()
+        except Exception as e:
+            if not self.stopping.is_set():
+                self.error_kind = getattr(e, "kind", "")
+                if isinstance(e, TimeoutError):
+                    self.error = "The phone stopped sending images."
+                else:
+                    self.error = str(e) if isinstance(e, CameraError) else f"Unexpected error: {e}"
+        finally:
+            if self.error:
+                self._stop_previous()
+            self.stopping.set()
+            self.arrived.set()
+            if adjuster:
+                adjuster.join(3)
+            if phone:
+                phone.close()
+
+    def _control_camera(self, phone, cfg):
+        """Send zoom and flashlight to the camera. Only works after the first frame."""
+        if self.options:
+            return
+        missing = min(max(cfg["zoom"], self.camera.zoom_min), self.camera.zoom_max) - self.zoom
+        if missing:
+            steps = max(-3, min(3, missing))  # a few per frame: the zoom glides
+            phone.change_zoom(steps)
+            self.zoom += steps
+        torch = cfg["torch"] and self.camera.torch
+        if torch != self.torch:
+            phone.set_torch(torch)
+            self.torch = torch
+
+    def _adjust_loop(self, phone):
+        """Apply the adjustments in parallel with decoding."""
+        try:
+            converter = VideoReformatter()
+            while True:
+                self.arrived.wait()
+                self.arrived.clear()
+                if self.stopping.is_set():
+                    return
+                frame, cfg = self.raw, self.cfg
+                output = output_size(frame.width, frame.height, cfg["rotation"])
+                img = process(frame, output, cfg, self.adjustment, converter)
+                self.target.send(self, img, cfg)
+                self._control_camera(phone, cfg)
+        except Exception as e:
+            self.adjust_error = e

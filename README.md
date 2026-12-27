@@ -1,98 +1,99 @@
 # BiByCam
 
-Usa a câmera de um celular Android como webcam no Windows, por USB ou Wi-Fi, sem marca d'água, com ajustes de imagem ao vivo. Interface em PySide6.
+Use an Android phone's camera as a webcam on Windows, over USB or Wi-Fi, with no watermark and with live image adjustments. Interface built with PySide6.
 
-## Recursos
+## Features
 
-- Detecta as câmeras do celular e oferece só o que cada uma aceita, até 4K
-- Troca de câmera, qualidade, fps e rotação
-- Brilho, gama, contraste, saturação e temperatura em tempo real
-- Zoom da própria câmera, até cerca de 4×
-- Espelhamento e lanterna
-- Efeitos em GLSL na placa de vídeo: redução de ruído, nitidez, bloom, vinheta, Color Ramp e outros
-- Zoom, lanterna, rotação e ajustes mudam ao vivo; câmera, qualidade e fps reabrem a câmera mantendo a última imagem
-- Saída pela OBS Virtual Camera, para Discord, Zoom etc.
-- Janela limpa para capturar no OBS
-- Perfis: dois prontos (Live e Natural) e os que você criar, com câmera, qualidade, fps, rotação, zoom, imagem, borda e efeitos, salvos automaticamente
-- Seções recolhíveis e último estado salvo automaticamente
+- Detects the phone's cameras and only offers what each one supports, up to 4K
+- Switch camera, quality, fps and rotation
+- Brightness, gamma, contrast, saturation and temperature in real time
+- The camera's own zoom, up to about 4×
+- Mirroring and flashlight
+- GLSL effects on the graphics card: noise reduction, sharpen, bloom, vignette, Color Ramp and more
+- Zoom, flashlight, rotation and adjustments change live; camera, quality and fps reopen the camera while keeping the last image
+- Output through the OBS Virtual Camera, for Discord, Zoom, etc.
+- Clean window to capture in OBS
+- Profiles: two built in (Live and Natural) plus your own, with camera, quality, fps, rotation, zoom, image, border and effects, saved automatically
+- Collapsible sections, and the last state is saved automatically
 
-## Requisitos
+## Requirements
 
-- Windows 10 ou 11
-- Celular com Android 12 ou superior e **Depuração USB** ativada
-- [Python 3.12+](https://www.python.org/downloads/) com o launcher `py`
-- [scrcpy](https://github.com/Genymobile/scrcpy), instalado pelo Scoop ou com a pasta dele no `PATH`
-- [OBS Studio](https://obsproject.com/), que fornece a webcam virtual
+- Windows 10 or 11
+- Phone with Android 12 or newer and **USB debugging** turned on
+- [Python 3.12+](https://www.python.org/downloads/) with the `py` launcher
+- [scrcpy](https://github.com/Genymobile/scrcpy), installed with Scoop or with its folder in the `PATH`
+- [OBS Studio](https://obsproject.com/), which provides the virtual webcam
 
-## Como usar
+## How to use
 
-1. Conecte o celular por USB e aceite a depuração.
-2. Abra `BiByCam.bat`. Na primeira vez, ou quando o `requirements.txt` mudar, ele prepara o ambiente em `%USERPROFILE%\.camera-celular`.
-3. No aplicativo de vídeo, escolha **OBS Virtual Camera**.
+1. Connect the phone over USB and accept the debugging prompt.
+2. Open `BiByCam.bat`. The first time, or when `requirements.txt` changes, it prepares the environment in `%USERPROFILE%\.bibycam`.
+3. In your video app, choose **OBS Virtual Camera**.
 
-Para usar em uma live, clique no botão **Abrir janela limpa para o OBS** e adicione uma **Captura de janela** no OBS. A janela não pode ficar minimizada.
+For streaming, click **Open a clean window for OBS** and add a **Window Capture** in OBS. The window cannot be minimized.
 
-## Conexão por Wi-Fi (experimental)
+## Wi-Fi connection (experimental)
 
-1. Conecte o celular pelo cabo, com o PC na mesma rede Wi-Fi.
-2. Clique em **Wi-Fi** e em **Configurar pelo cabo USB**. Quando a imagem aparecer, pode tirar o cabo.
+1. Connect the phone with the cable, with the PC on the same Wi-Fi network.
+2. Click **Wi-Fi**, then **Set up over the USB cable**. When the image appears, you can unplug the cable.
 
-Isso vale até o celular reiniciar. Use só em redes de confiança: enquanto está ativo, o celular aceita pedidos de depuração pela rede. No Wi-Fi, a taxa de dados é limitada a 20 Mbps.
+This lasts until the phone restarts. Only use it on networks you trust: while active, the phone accepts debugging requests over the network. The Wi-Fi quality can be changed in the settings.
 
-## Perfis e borda
+## Profiles and border
 
-Tudo o que você muda é salvo sozinho no perfil selecionado. O **+** cria um perfil a partir da imagem atual. Nos três pontinhos, os perfis padrão têm **Resetar perfil**, e os seus, **Renomear** e **Excluir**.
+Everything you change is saved automatically to the selected profile. The **+** creates a profile from the current image. In the three-dot menu, built-in profiles have **Reset profile**, and yours have **Rename** and **Delete**.
 
-A borda pode ser reta, arredondada ou em círculo. Para ter fundo transparente no OBS, escolha um fundo verde forte e use o filtro Chroma Key.
+The border can be straight, rounded or a circle. For a transparent background in OBS, pick a strong green background and use the Chroma Key filter.
 
-## Criar um efeito
+## Creating an effect
 
-Salve um arquivo `.glsl` na pasta `shaders` e adicione pelo **+** em **EFEITOS**. O formato é o do Shadertoy:
+Save a `.glsl` file in the `shaders` folder and add it with the **+** in **EFFECTS**. The format is the same as Shadertoy:
 
 ```glsl
-// Nome que aparece no painel
-uniform float forca; // Força [0, 1] = 0.5
+// Name shown in the panel
+uniform float strength; // Strength [0, 1] = 0.5
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
     vec2 uv = fragCoord / iResolution.xy;
     vec3 c = texture(iChannel0, uv).rgb;
-    fragColor = vec4(mix(c, 1.0 - c, forca), 1.0);
+    fragColor = vec4(mix(c, 1.0 - c, strength), 1.0);
 }
 ```
 
-- Cada `uniform float` vira um controle. O comentário define nome, mínimo, máximo e valor padrão.
-- `uniform vec3 cor; // Cor = #ff8800` vira um seletor de cor.
-- `iChannel0` é a imagem da câmera, já com os efeitos anteriores da lista.
-- `iAnterior` é o resultado deste efeito no quadro anterior.
-- Também existem `iResolution`, `iTime`, `iTimeDelta`, `iFrame` e `iMouse` (sempre zero).
-- Ao salvar o arquivo, a imagem atualiza. Se houver erro, ele aparece no painel e a última versão boa continua valendo.
-- Shaders do Shadertoy com várias etapas (Buffer A, B...) ou outras texturas não funcionam.
+- Each `uniform float` becomes a control. The comment sets its name, minimum, maximum and default value.
+- `uniform vec3 tint; // Color = #ff8800` becomes a color picker.
+- `iChannel0` is the camera image, with the previous effects in the list already applied.
+- `iPrevious` is this effect's result on the previous frame.
+- `iResolution`, `iTime`, `iTimeDelta`, `iFrame` and `iMouse` (always zero) are also available.
+- The image updates when you save the file. If there is an error, it appears in the panel and the last good version keeps running.
+- Shadertoy shaders with several passes (Buffer A, B...) or other textures do not work.
 
-## Problemas comuns
+## Common problems
 
-| Mensagem | O que fazer |
+| Message | What to do |
 |---|---|
-| A câmera está em uso | Feche scrcpy, DroidCam ou Vincular ao Windows |
-| Webcam virtual ocupada | Pare a câmera virtual no OBS |
-| Celular não encontrado | Confira o cabo e a depuração USB |
+| The camera is in use | Close scrcpy, DroidCam or Phone Link |
+| Virtual camera busy | Stop the virtual camera in OBS |
+| Connect the phone with the USB cable | Check the cable and USB debugging |
 
-## Limitações
+## Limitations
 
-- O programa foi testado apenas em um Galaxy A54. Em outros celulares ele deve se adaptar sozinho, mas podem aparecer diferenças.
-- Alguns fabricantes não liberam todas as câmeras, resoluções ou fps para outros aplicativos.
-- Para refazer a detecção, feche o programa e apague o `aparelhos.json`.
+- The app has only been tested on a Galaxy A54. It should adapt to other phones by itself, but there may be differences.
+- Some manufacturers do not make every camera, resolution or fps available to other apps.
+- If a camera or quality is missing, use **Detect the cameras again** in the settings.
 
-## Código
+## Code
 
-- `aparelho.py`: detecção das câmeras de cada celular
-- `captura.py`: conexão com o celular, decodificação, ajustes de imagem e webcam virtual
-- `efeitos.py`: leitura e execução dos shaders
-- `borda.py`: formato e moldura da imagem
-- `webcam_obs.py`: envio para a OBS Virtual Camera
 - `bibycam.py`: interface
+- `capture.py`: phone connection, decoding, image adjustments and virtual webcam
+- `device.py`: detection of each phone's cameras
+- `effects.py`: reads and runs the shaders
+- `border.py`: image shape and frame
+- `obs_webcam.py`: sends images to the OBS Virtual Camera
+- `legacy.py`: converts settings from older versions
 
-## Licença
+## License
 
-[GPL v3](LICENSE) ou posterior, sem nenhuma garantia. Os componentes usados e suas licenças estão em [LICENCAS_DE_TERCEIROS.md](LICENCAS_DE_TERCEIROS.md).
+[GPL v3](LICENSE) or later, without any warranty. The components used and their licenses are listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-A captura no celular usa o servidor do [scrcpy](https://github.com/Genymobile/scrcpy), que não está incluído neste repositório. Este projeto não é afiliado ao scrcpy nem ao OBS Studio.
+Capturing on the phone uses the [scrcpy](https://github.com/Genymobile/scrcpy) server, which is not included in this repository. This project is not affiliated with scrcpy or OBS Studio.

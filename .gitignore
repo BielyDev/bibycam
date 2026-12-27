@@ -2,9 +2,13 @@ __pycache__/
 *.pyc
 .venv/
 config.json
-perfis.json
-aparelhos.json
-*.estragado.json
+profiles.json
+devices.json
+*.old.json
+*.broken.json
 *.tmp
 build/
 dist/
+# files from older versions
+perfis.json
+aparelhos.json
