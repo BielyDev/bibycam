@@ -2,6 +2,7 @@
 
 Usa o servidor do scrcpy no celular. Requer scrcpy e OBS Studio instalados.
 """
+import functools
 import json
 import random
 import re
@@ -43,9 +44,11 @@ AJUSTES = {  # nome: (rotulo, minimo, maximo)
     "temperatura": ("Temperatura", -1.0, 1.0),
 }
 VISUAL_LIVE = dict(brilho=0.0, gama=-0.10, contraste=0.15, saturacao=-0.35, temperatura=0.0)
+ZOOM_PASSO = 1 + 1 / 16  # o servidor do scrcpy anda nestes passos
+ZOOM_MAX = 23  # passos; cerca de 4x
 PADRAO = dict(
     camera="Traseira aberta", qualidade="1440p 4:3", fps="30",
-    espelhar=True, girar="0", lanterna=False, webcam=True, **VISUAL_LIVE,
+    espelhar=True, girar="0", lanterna=False, webcam=True, zoom=0, **VISUAL_LIVE,
 )
 
 
@@ -68,6 +71,7 @@ def carregar_config():
         cfg["fps"] = "30"
     if cfg["girar"] not in ("0", "90", "180", "270"):
         cfg["girar"] = "0"
+    cfg["zoom"] = min(max(cfg["zoom"], 0), ZOOM_MAX)
     return cfg
 
 
@@ -141,6 +145,7 @@ class ErroCamera(Exception):
     pass
 
 
+@functools.cache
 def achar_scrcpy():
     """Devolve (adb, servidor, versao)."""
     pastas = [Path.home() / "scoop/apps/scrcpy/current"]
@@ -159,20 +164,29 @@ def achar_scrcpy():
 
 
 class Celular:
-    """Uma transmissao de video do celular, lida por um socket local."""
+    """Uma transmissao de video do celular, lida por um socket local.
+
+    O servidor so abre a camera depois que os dois sockets conectam. Por isso da para
+    preparar uma nova transmissao enquanto a anterior ainda usa a camera.
+    """
+
+    enviados = set()  # celulares que ja receberam o servidor nesta execucao
 
     def __init__(self, opcoes):
         self.adb, servidor, versao = achar_scrcpy()
         self.serial = self._achar_usb()
         self.log = []
-        self.porta = self.proc = self.sock = None
+        self.porta = self.proc = self.sock = self.controle = None
         scid = f"{random.getrandbits(31):08x}"
         remoto = "/data/local/tmp/camera-celular-server.jar"
         try:
-            self._adb("push", servidor, remoto)
+            if self.serial not in self.enviados:
+                self._adb("push", servidor, remoto)
+                self.enviados.add(self.serial)
             self.porta = int(self._adb("forward", "tcp:0", f"localabstract:scrcpy_{scid}").strip())
             args = dict(scid=scid, log_level="info", tunnel_forward="true", audio="false",
-                        control="false", cleanup="false", raw_stream="true",
+                        control="true", clipboard_autosync="false", power_on="false",
+                        cleanup="false", raw_stream="true", send_dummy_byte="true",
                         video_codec="h265", **opcoes)
             comando = (f"CLASSPATH={remoto} app_process / com.genymobile.scrcpy.Server {versao} "
                        + " ".join(f"{k}={v}" for k, v in args.items()))
@@ -208,31 +222,42 @@ class Celular:
             self.log.append(linha.rstrip())
             del self.log[:-60]
 
-    def conectar(self, parar):
-        """O adb aceita a conexao antes de o servidor existir; insiste ate chegar video."""
+    def preparar(self, parar):
+        """Liga o socket de video. O adb aceita a conexao antes de o servidor existir,
+        entao insiste ate chegar o byte que confirma a ligacao."""
         limite = time.monotonic() + 12
         while time.monotonic() < limite and not parar.is_set():
             if self.proc.poll() is not None:
                 break
             s = None
             try:
-                s = self.sock = socket.create_connection(("127.0.0.1", self.porta), timeout=2)
-                s.settimeout(5)
-                dados = s.recv(1 << 18)
-                if dados:
-                    return dados
+                s = socket.create_connection(("127.0.0.1", self.porta), timeout=2)
+                if s.recv(1):
+                    self.sock = s
+                    return
             except OSError:
                 pass
             if s:
-                self.sock = None
                 s.close()
-            time.sleep(0.1)
-        if parar.is_set():
-            return b""
-        raise self.erro()
+            time.sleep(0.05)
+        if not parar.is_set():
+            raise self.erro()
+
+    def abrir_camera(self):
+        """Liga o socket de controle, o que libera o servidor para abrir a camera."""
+        self.controle = socket.create_connection(("127.0.0.1", self.porta), timeout=2)
+        self.controle.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.sock.settimeout(8)
+
+    def mudar_lanterna(self, ligada):
+        self.controle.sendall(bytes([18, ligada]))
+
+    def mudar_zoom(self, passos):
+        self.controle.sendall(bytes([19 if passos > 0 else 20]) * abs(passos))
 
     def erro(self):
         time.sleep(0.3)  # deixa o resto do log chegar
+        self.enviados.discard(self.serial)  # reenvia o servidor na proxima tentativa
         texto = "\n".join(self.log)
         if "CAMERA_IN_USE" in texto or "Higher-priority" in texto or "Camera error" in texto:
             return ErroCamera("A câmera está em uso. Feche o scrcpy, DroidCam ou Vincular ao Windows.")
@@ -248,8 +273,9 @@ class Celular:
                 pass
 
     def fechar(self):
-        if self.sock:
-            self.sock.close()
+        for s in (self.sock, self.controle):
+            if s:
+                s.close()
         if self.proc and self.proc.poll() is None:
             try:
                 self.proc.wait(1.5)
@@ -260,21 +286,91 @@ class Celular:
                            capture_output=True, creationflags=SEM_JANELA)
 
 
+# ---------------------------------------------------------------- webcam
+
+class Webcam:
+    """Webcam virtual que continua no ar enquanto a camera do celular e trocada."""
+
+    def __init__(self):
+        self.estado = "desligada"  # desligada | ativa | ocupada
+        self.ligada = False
+        self._cam = self._ultimo = None
+        self._quando = self._tentar_em = 0.0
+        self._trava = threading.Lock()
+        self._fim = threading.Event()
+        threading.Thread(target=self._repetir, daemon=True).start()
+
+    def ligar(self, ligada):
+        with self._trava:
+            self.ligada, self._tentar_em = ligada, 0.0
+            if not ligada:
+                self._soltar()
+
+    def enviar(self, img):
+        with self._trava:
+            self._ultimo = img
+            self._mandar(img)
+
+    def pausar(self):
+        """Camera desligada: libera a webcam ate chegar outra imagem."""
+        with self._trava:
+            self._soltar()
+
+    def fechar(self):
+        self._fim.set()
+        self.ligar(False)
+
+    def _mandar(self, img):
+        agora = time.monotonic()
+        if not self.ligada:
+            return
+        alt, larg = img.shape[:2]
+        if self._cam and (self._cam.width, self._cam.height) != (larg, alt):
+            self._cam.close()
+            self._cam = None
+        if not self._cam:
+            if agora < self._tentar_em:
+                return
+            try:
+                self._cam = pyvirtualcam.Camera(larg, alt, 30, backend="obs",
+                                                fmt=pyvirtualcam.PixelFormat.BGR)
+            except RuntimeError:
+                self.estado, self._tentar_em = "ocupada", agora + 3
+                return
+            self.estado = "ativa"
+        self._cam.send(img)
+        self._quando = agora
+
+    def _repetir(self):
+        """Reenvia o ultimo quadro quando a camera demora, para a chamada nao cair."""
+        while not self._fim.wait(0.1):
+            with self._trava:
+                if self._cam and self._ultimo is not None and time.monotonic() - self._quando > 0.15:
+                    self._mandar(self._ultimo)
+
+    def _soltar(self):
+        if self._cam:
+            self._cam.close()
+        self._cam = self._ultimo = None
+        self.estado = "desligada"
+
+
 # ---------------------------------------------------------------- motor
 
 class Motor:
-    """Roda a captura em uma thread e guarda o ultimo quadro pronto."""
+    """Roda a captura em uma thread e guarda o ultimo quadro pronto.
 
-    def __init__(self, cfg, opcoes=None, anterior=None):
-        self.cfg = dict(cfg)
-        self.anterior = anterior  # motor que ainda pode estar soltando a camera
-        self.opcoes = opcoes
-        self.ajuste = montar_ajuste(self.cfg)
+    Camera, qualidade e fps valem na abertura; o resto muda ao vivo por atualizar().
+    O motor anterior so e parado quando este ja esta pronto para abrir a camera.
+    """
+
+    def __init__(self, cfg, webcam, anterior=None, opcoes=None):
+        self.cfg, self.ajuste = dict(cfg), montar_ajuste(cfg)
+        self.webcam, self.anterior, self.opcoes = webcam, anterior, opcoes
         self.parar = threading.Event()
         self.quadro, self.numero = None, 0
         self.bruto, self.chegou, self.falha_ajuste = None, threading.Event(), None
-        self.erro = None
-        self.saida, self.fps, self.webcam = None, 0, "desligada"  # desligada | ativa | ocupada
+        self.erro, self.saida, self.fps = None, None, 0
         self.celular = None
         self.thread = threading.Thread(target=self._rodar, daemon=True)
         self.thread.start()
@@ -283,64 +379,90 @@ class Motor:
         self.ajuste = montar_ajuste(cfg)
         self.cfg = dict(cfg)
 
+    def encerrar(self):
+        self.parar.set()
+        self.chegou.set()
+        if self.celular:
+            self.celular.interromper()
+        if self.anterior:
+            self.anterior.encerrar()
+
+    def esperar(self, tempo=10):
+        self.thread.join(tempo)
+        if self.anterior:
+            self.anterior.esperar(tempo)
+
+    def _parar_anterior(self):
+        if self.anterior:
+            self.anterior.encerrar()
+            self.anterior.esperar()
+            self.anterior = None
+
     def _rodar(self):
-        celular = webcam = ajustador = None
+        celular = ajustador = None
         cfg = self.cfg
         try:
-            if self.anterior:
-                self.anterior.thread.join(10)
-                self.anterior = None
             larg, alt, bitrate = QUALIDADES[cfg["qualidade"]]
+            self.tem_lanterna = cfg["camera"] == "Traseira principal"
+            self.lanterna = cfg["lanterna"] and self.tem_lanterna
+            self.zoom = cfg["zoom"]
             opcoes = self.opcoes or dict(
                 video_source="camera", camera_id=CAMERAS[cfg["camera"]],
                 camera_size=f"{larg}x{alt}", camera_fps=cfg["fps"], video_bit_rate=bitrate,
-                **({"camera_torch": "true"} if cfg["lanterna"] and cfg["camera"] == "Traseira principal" else {}))
-            saida = tamanho_saida(larg, alt, cfg["girar"])
-            if self.parar.is_set():
-                return
+                camera_torch=str(self.lanterna).lower(),
+                camera_zoom=f"{ZOOM_PASSO ** self.zoom:.4f}")
             celular = self.celular = Celular(opcoes)
-            dados = celular.conectar(self.parar)
+            celular.preparar(self.parar)
             if self.parar.is_set():
                 return
-            self.saida = saida
-            if cfg["webcam"]:
-                try:
-                    webcam = pyvirtualcam.Camera(*saida, int(cfg["fps"]), backend="obs",
-                                                 fmt=pyvirtualcam.PixelFormat.BGR)
-                    self.webcam = "ativa"
-                except RuntimeError:
-                    self.webcam = "ocupada"
+            self._parar_anterior()
+            celular.abrir_camera()
             dec = Decodificador()
-            ajustador = threading.Thread(target=self._ajustar, args=(saida, webcam), daemon=True)
+            ajustador = threading.Thread(target=self._ajustar, args=(celular,), daemon=True)
             ajustador.start()
             while not self.parar.is_set():
+                dados = celular.sock.recv(1 << 20)
+                if self.falha_ajuste:
+                    raise self.falha_ajuste
+                if not dados:
+                    if self.parar.is_set():
+                        break
+                    raise celular.erro()
                 frames = dec.alimentar(dados)
                 if frames:
                     self.bruto = frames[-1]  # so o mais recente: evita acumular atraso
                     self.chegou.set()
-                if self.falha_ajuste:
-                    raise self.falha_ajuste
-                dados = celular.sock.recv(1 << 20)
-                if not dados and not self.parar.is_set():
-                    raise celular.erro()
-        except ErroCamera as e:
-            self.erro = str(e)
-        except TimeoutError:
-            self.erro = "O celular parou de enviar imagem."
         except Exception as e:
             if not self.parar.is_set():
-                self.erro = f"Erro inesperado: {e}"
+                if isinstance(e, TimeoutError):
+                    self.erro = "O celular parou de enviar imagem."
+                else:
+                    self.erro = str(e) if isinstance(e, ErroCamera) else f"Erro inesperado: {e}"
         finally:
+            if self.erro:
+                self._parar_anterior()
             self.parar.set()
             self.chegou.set()
             if ajustador:
                 ajustador.join(3)
-            if webcam:
-                webcam.close()
             if celular:
                 celular.fechar()
 
-    def _ajustar(self, saida, webcam):
+    def _controlar(self, celular, cfg):
+        """Leva zoom e lanterna para a camera. So funciona depois do primeiro quadro."""
+        if self.opcoes:
+            return
+        falta = cfg["zoom"] - self.zoom
+        if falta:
+            passos = max(-3, min(3, falta))  # poucos por quadro: o zoom desliza
+            celular.mudar_zoom(passos)
+            self.zoom += passos
+        lanterna = cfg["lanterna"] and self.tem_lanterna
+        if lanterna != self.lanterna:
+            celular.mudar_lanterna(lanterna)
+            self.lanterna = lanterna
+
+    def _ajustar(self, celular):
         """Aplica os ajustes em paralelo com a decodificacao."""
         try:
             conversor = VideoReformatter()
@@ -350,11 +472,13 @@ class Motor:
                 self.chegou.clear()
                 if self.parar.is_set():
                     return
-                img = processar(self.bruto, saida, self.cfg, self.ajuste, conversor)
-                if webcam:
-                    webcam.send(img)
-                self.quadro = img
+                frame, cfg = self.bruto, self.cfg
+                saida = tamanho_saida(frame.width, frame.height, cfg["girar"])
+                img = processar(frame, saida, cfg, self.ajuste, conversor)
+                self.webcam.enviar(img)
+                self.quadro, self.saida = img, saida
                 self.numero += 1
+                self._controlar(celular, cfg)
                 contagem += 1
                 agora = time.monotonic()
                 if agora - inicio >= 1:
@@ -362,8 +486,3 @@ class Motor:
                     contagem, inicio = 0, agora
         except Exception as e:
             self.falha_ajuste = e
-
-    def encerrar(self):
-        self.parar.set()
-        if self.celular:
-            self.celular.interromper()

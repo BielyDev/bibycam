@@ -12,8 +12,8 @@ from PySide6.QtWidgets import (
     QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from captura import (
-    AJUSTES, CAMERAS, CONFIG, QUALIDADES, VISUAL_LIVE, Motor, carregar_config,
-    qualidades_da, tamanho_saida)
+    AJUSTES, CAMERAS, CONFIG, QUALIDADES, VISUAL_LIVE, ZOOM_MAX, ZOOM_PASSO, Motor, Webcam,
+    carregar_config, qualidades_da, tamanho_saida)
 
 FUNDO, LATERAL, CENTRO, REALCE = "#1e1f22", "#2b2d31", "#313338", "#404249"
 TEXTO, APAGADO, DESTAQUE = "#dbdee1", "#949ba4", "#5865f2"
@@ -38,7 +38,7 @@ QToolTip {{ background: #111214; color: {TEXTO}; border: none; padding: 6px 8px;
          background: transparent; color: {APAGADO}; font-weight: 500; }}
 #item:hover {{ background: #35373c; color: {TEXTO}; }}
 #item:checked {{ background: {REALCE}; color: #ffffff; }}
-#item:focus, #segmento:focus, #redondo:focus, #primario:focus {{ border: 2px solid #00a8fc; }}
+#item:focus, #segmento:focus, #redondo:focus, #lupa:focus, #primario:focus {{ border: 2px solid #00a8fc; }}
 #segmento {{ background: {FUNDO}; border: none; border-radius: 6px; padding: 7px 0; color: {APAGADO}; }}
 #segmento:hover {{ color: {TEXTO}; }}
 #segmento:checked {{ background: {DESTAQUE}; color: #ffffff; font-weight: 600; }}
@@ -46,6 +46,8 @@ QToolTip {{ background: #111214; color: {TEXTO}; border: none; padding: 6px 8px;
 #redondo:hover {{ background: {REALCE}; }}
 #redondo:checked {{ background: #ffffff; }}
 #redondo:disabled {{ background: #2e3035; }}
+#lupa {{ background: transparent; border: none; border-radius: 6px; }}
+#lupa:hover {{ background: {REALCE}; }}
 #desligar {{ background: {VERMELHO}; border: none; border-radius: 24px; }}
 #desligar:hover {{ background: #a12828; }}
 #desligar[ligar="true"] {{ background: #248046; }}
@@ -65,6 +67,8 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
 
 ICONES = {
+    "menos": '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6"/>',
+    "mais": '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/>',
     "camera": '<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>',
     "visual": '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
     "espelhar": '<path d="M12 3v18M8 7l-6 10h6V7zM16 7l6 10h-6V7z"/>',
@@ -195,10 +199,10 @@ class Deslizante(QSlider):
 
     MARGEM = 8
 
-    def __init__(self, minimo, maximo):
+    def __init__(self, minimo, maximo, pagina=10):
         super().__init__(Qt.Orientation.Horizontal)
-        self.setRange(round(minimo * 100), round(maximo * 100))
-        self.setPageStep(10)
+        self.setRange(minimo, maximo)
+        self.setPageStep(pagina)
         self.setFixedHeight(22)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("Dois cliques para zerar")
@@ -262,7 +266,10 @@ class Janela(QWidget):
         super().__init__()
         self.opcoes = opcoes
         self.cfg = carregar_config()
-        self.motor = self.ultimo_motor = None
+        self.webcam = Webcam()
+        self.webcam.ligar(self.cfg["webcam"])
+        # motor: o pedido mais recente; no_ar: o que esta fornecendo imagem
+        self.motor = self.ultimo_motor = self.no_ar = None
         self.visto = -1
         self.limpa = JanelaLimpa()
         self.setObjectName("raiz")
@@ -374,7 +381,7 @@ class Janela(QWidget):
         w = QFrame(objectName="centro")
         c = QVBoxLayout(w)
         c.setContentsMargins(16, 16, 16, 16)
-        c.setSpacing(16)
+        c.setSpacing(12)
         self.video = Video(raio=10)
         self.video.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         c.addWidget(self.video, 1)
@@ -395,6 +402,33 @@ class Janela(QWidget):
         aviso.addWidget(self.b_tentar, 0, Qt.AlignmentFlag.AlignCenter)
         aviso.addStretch()
 
+        zoom = QHBoxLayout()
+        zoom.setSpacing(8)
+        zoom.addStretch(1)
+        self.s_zoom = Deslizante(0, ZOOM_MAX, 3)
+        self.s_zoom.setAccessibleName("Zoom")
+        self.s_zoom.setToolTip("Zoom da câmera. Dois cliques para voltar a 1×")
+        self.s_zoom.setMinimumWidth(260)
+        self.s_zoom.valueChanged.connect(lambda v: self.mudar("zoom", v))
+        for nome, dica, passo in (("menos", "Diminuir zoom", -1), ("mais", "Aumentar zoom", 1)):
+            b = QToolButton(objectName="lupa")
+            b.setFixedSize(30, 30)
+            b.setIconSize(QSize(18, 18))
+            b.setIcon(icone(nome, APAGADO))
+            b.setToolTip(dica)
+            b.setAccessibleName(dica)
+            b.setAutoRepeat(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=0, p=passo: self.s_zoom.setValue(self.s_zoom.value() + p))
+            zoom.addWidget(b)
+            if passo < 0:
+                zoom.addWidget(self.s_zoom, 3)
+        self.l_zoom = rotulo("", "valor")
+        self.l_zoom.setFixedWidth(34)
+        zoom.addWidget(self.l_zoom)
+        zoom.addStretch(1)
+        c.addLayout(zoom)
+
         barra = QHBoxLayout()
         barra.setSpacing(12)
         barra.addStretch()
@@ -402,7 +436,7 @@ class Janela(QWidget):
                                         lambda v: self.mudar("espelhar", v), True)
         self.b_girar = self._redondo("girar", "Girar 90°", self.girar)
         self.b_lanterna = self._redondo("lanterna", "Lanterna",
-                                        lambda v: self.mudar("lanterna", v, True), True)
+                                        lambda v: self.mudar("lanterna", v), True)
         self.b_janela = self._redondo("janela", "Abrir janela limpa para o OBS", self.abrir_limpa)
         self.b_energia = self._redondo("energia", "Desligar câmera", self.alternar)
         self.b_energia.setObjectName("desligar")
@@ -455,7 +489,7 @@ class Janela(QWidget):
             self.valores[nome] = rotulo("", "valor")
             topo.addWidget(self.valores[nome])
             a.addLayout(topo)
-            s = self.barras[nome] = Deslizante(minimo, maximo)
+            s = self.barras[nome] = Deslizante(round(minimo * 100), round(maximo * 100))
             s.setAccessibleName(texto)
             s.valueChanged.connect(lambda v, n=nome: self.mudar(n, v / 100))
             a.addWidget(s)
@@ -467,7 +501,7 @@ class Janela(QWidget):
         linha.addStretch()
         self.i_webcam = Interruptor()
         self.i_webcam.setAccessibleName("Webcam virtual")
-        self.i_webcam.clicked.connect(lambda v: self.mudar("webcam", v, True))
+        self.i_webcam.clicked.connect(self.ligar_webcam)
         linha.addWidget(self.i_webcam)
         a.addLayout(linha)
         self.l_webcam = rotulo("", "apagado")
@@ -492,6 +526,10 @@ class Janela(QWidget):
         self.b_lanterna.setChecked(principal and c["lanterna"])
         self.b_lanterna.setToolTip("Lanterna" if principal else "Lanterna: só na traseira principal")
         self.i_webcam.setChecked(c["webcam"])
+        self.s_zoom.blockSignals(True)
+        self.s_zoom.setValue(c["zoom"])
+        self.s_zoom.blockSignals(False)
+        self.l_zoom.setText(f"{ZOOM_PASSO ** c['zoom']:.1f}×")
         for nome, barra in self.barras.items():
             barra.blockSignals(True)
             barra.setValue(round(c[nome] * 100))
@@ -512,13 +550,23 @@ class Janela(QWidget):
         if not mudou:
             return
         self.salvar_depois.start()
-        if self.motor and reiniciar:
+        if not self.motor:
+            return
+        if reiniciar:
             self.iniciar()
-        elif self.motor:
+        else:
             self.motor.atualizar(self.cfg)
+            if self.no_ar and self.no_ar is not self.motor:
+                self.no_ar.atualizar(self.cfg)
+
+    def ligar_webcam(self, ligada):
+        self.mudar("webcam", ligada)
+        self.webcam.ligar(ligada)
 
     def trocar_camera(self, nome):
-        novo = {"camera": nome}
+        if nome == self.cfg["camera"]:
+            return
+        novo = {"camera": nome, "zoom": 0}
         if self.cfg["qualidade"] not in qualidades_da(nome):
             novo["qualidade"] = "1440p 16:9"
         self.mudar_varios(novo, True)
@@ -527,7 +575,7 @@ class Janela(QWidget):
         self.mudar_varios(dict(VISUAIS[nome]))
 
     def girar(self):
-        self.mudar("girar", str((int(self.cfg["girar"]) + 90) % 360), True)
+        self.mudar("girar", str((int(self.cfg["girar"]) + 90) % 360))
 
     def salvar(self):
         try:
@@ -538,17 +586,15 @@ class Janela(QWidget):
     # ---- camera
 
     def iniciar(self):
-        if self.motor:
-            self.motor.encerrar()
-        self.visto = -1
-        # o novo motor espera o anterior soltar a camera, sem travar a janela
-        self.motor = self.ultimo_motor = Motor(self.cfg, self.opcoes, self.ultimo_motor)
+        # o novo motor para o anterior quando estiver pronto, sem travar a janela
+        self.motor = self.ultimo_motor = Motor(self.cfg, self.webcam, self.ultimo_motor, self.opcoes)
         self.mostrar_estado()
 
     def alternar(self):
         if self.motor and not self.motor.erro:
             self.motor.encerrar()
-            self.motor = None
+            self.motor = self.no_ar = None
+            self.webcam.pausar()
             self.mostrar_estado()
         else:
             self.iniciar()
@@ -561,8 +607,10 @@ class Janela(QWidget):
         self.limpa.raise_()
 
     def ciclo(self):
-        m = self.motor
-        if m and m.numero != self.visto and m.quadro is not None:
+        if self.motor and self.motor.numero and self.no_ar is not self.motor:
+            self.no_ar, self.visto = self.motor, -1
+        m = self.no_ar
+        if m and m.numero != self.visto:
             self.visto = m.numero
             for v in (self.video, self.limpa):
                 if v.isVisible() and not v.window().isMinimized():
@@ -576,7 +624,11 @@ class Janela(QWidget):
             cor, estado, aviso = "#80848e", "Desligada", "Câmera desligada"
             ajuda = "Use o botão verde para ligar."
         elif m.erro:
+            self.no_ar = None
+            self.webcam.pausar()
             cor, estado, aviso, ajuda = VERMELHO, "Sem imagem", "Não consegui abrir a câmera", m.erro
+        elif m.numero == 0 and self.no_ar:
+            cor, estado, detalhe = AMARELO, "Trocando...", "A imagem já volta"
         elif m.numero == 0:
             cor, estado, aviso = AMARELO, "Conectando", "Conectando ao celular..."
         else:
@@ -584,8 +636,8 @@ class Janela(QWidget):
             detalhe = f"{m.saida[0]}×{m.saida[1]}" + (f"  •  {m.fps} fps" if m.fps else "")
         if not self.cfg["webcam"]:
             webcam = "Desligada."
-        elif m and not m.erro and m.webcam == "ocupada":
-            webcam = "Ocupada. Pare a câmera virtual no OBS e ligue de novo aqui."
+        elif self.webcam.estado == "ocupada":
+            webcam = "Ocupada. Pare a câmera virtual no OBS."
         else:
             webcam = "Escolha “OBS Virtual Camera” no Discord, Zoom etc."
 
@@ -618,7 +670,8 @@ class Janela(QWidget):
         self.limpa.close()
         if self.ultimo_motor:
             self.ultimo_motor.encerrar()
-            self.ultimo_motor.thread.join(8)
+            self.ultimo_motor.esperar(8)
+        self.webcam.fechar()
         e.accept()
         QApplication.quit()
 

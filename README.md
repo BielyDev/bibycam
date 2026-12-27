@@ -6,7 +6,9 @@ Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca 
 
 - Troca de câmera, qualidade (até 4K, conforme o celular), fps e rotação
 - Brilho, gama, contraste, saturação e temperatura em tempo real
+- Zoom da própria câmera, até cerca de 4×
 - Espelhamento e lanterna
+- Zoom, lanterna, rotação e ajustes mudam ao vivo; câmera, qualidade e fps reabrem a câmera mantendo a última imagem
 - Saída pela OBS Virtual Camera, para Discord, Zoom etc.
 - Janela limpa para capturar no OBS
 - Visuais prontos (Live e Natural) e ajustes salvos automaticamente
