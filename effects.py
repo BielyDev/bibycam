@@ -16,7 +16,8 @@ import cv2
 import moderngl
 import numpy as np
 
-from border import valid_color, rgb
+from border import rgb, valid_color
+from i18n import tr
 
 FOLDER = Path(__file__).with_name("shaders")
 
@@ -144,11 +145,13 @@ def value(effect, control):
 
 def _summarize(error, code):
     if "mainImage" not in code:
-        return "The mainImage function is missing."
+        return tr("The mainImage function is missing.")
     lines = [l.strip() for l in str(error).splitlines() if "error" in l.lower() and "(" in l]
     text = lines[0] if lines else str(error).strip().splitlines()[-1]
     match = re.match(r"\d+\((\d+)\)\s*:\s*(.*)", text) or re.match(r"ERROR: \d+:(\d+):\s*(.*)", text)
-    return (f"Line {match.group(1)}: {match.group(2)}" if match else text)[:200]
+    if match:
+        text = tr("Line {line}: {error}").format(line=match.group(1), error=match.group(2))
+    return text[:200]
 
 
 class Renderer:
@@ -173,7 +176,7 @@ class Renderer:
 
     def _give_up(self, error):
         self.close()
-        self.errors = {"": f"The graphics card rejected the effects: {error}"[:200]}
+        self.errors = {"": tr("The graphics card rejected the effects: {error}").format(error=error)[:200]}
 
     def apply(self, img, items):
         active_effects = [(i, e) for i, e in enumerate(items) if e["enabled"]]
@@ -225,7 +228,7 @@ class Renderer:
         prog, vao = (current[1], current[2]) if current else (None, None)
         errors = dict(self.errors)
         if shader is None:
-            errors[file] = "The file is no longer in the shaders folder."
+            errors[file] = tr("The file is no longer in the shaders folder.")
         else:
             code = re.sub(r"^[ \t]*#version.*$", "", shader.code, flags=re.M)
             try:

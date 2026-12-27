@@ -23,7 +23,10 @@ from av.video.reformatter import VideoReformatter
 import device as devices
 import border
 import effects
+import i18n
 import legacy
+import theme
+from i18n import tr
 from obs_webcam import NotInstalled, Busy, ObsWebcam
 
 CONFIG = Path(__file__).with_name("config.json")
@@ -42,7 +45,7 @@ LIVE_LOOK = dict(brightness=0.0, gamma=-0.10, contrast=0.15, saturation=-0.35, t
 DEFAULTS = dict(
     camera="0", quality="1080p 16:9", fps="30", zoom=0, rotation="0", mirror=True, torch=False,
     profile="Live", effects=[], webcam=True, connection="usb", wifi="", wifi_mbps=20,
-    start_camera=True, on_top=False, collapsed=[],
+    start_camera=True, on_top=False, collapsed=[], language="en", theme="dark",
     **border.DEFAULTS, **LIVE_LOOK,
 )
 # what a saved profile keeps; flashlight, webcam and connection are left out on purpose
@@ -76,6 +79,10 @@ def validate(saved):
     cfg["wifi"] = wifi_address(cfg["wifi"]) or ""
     if cfg["connection"] != "wifi" or not cfg["wifi"]:
         cfg["connection"] = "usb"
+    if cfg["language"] not in i18n.available():
+        cfg["language"] = "en"
+    if cfg["theme"] not in theme.THEMES:
+        cfg["theme"] = "dark"
     if cfg["wifi_mbps"] not in WIFI_MBPS:
         cfg["wifi_mbps"] = 20
     cfg["collapsed"] = [x for x in cfg["collapsed"] if isinstance(x, str)]
@@ -233,7 +240,7 @@ def find_scrcpy():
             version = re.search(r"scrcpy (\S+)", text)
             if version:
                 return str(adb), str(server), version.group(1)
-    raise CameraError("scrcpy is not installed.")
+    raise CameraError(tr("scrcpy is not installed."))
 
 
 def _run_adb(adb, *args, timeout=20):
@@ -250,7 +257,7 @@ def set_up_wifi():
     network = phone._adb("shell", "ip -f inet addr show wlan0")
     ip = re.search(r"inet (\d+(?:\.\d+){3})", network)
     if not ip:
-        raise CameraError("The phone is not connected to a Wi-Fi network.")
+        raise CameraError(tr("The phone is not connected to a Wi-Fi network."))
     address = wifi_address(ip[1])
     phone._adb("tcpip", "5555")
     deadline = time.monotonic() + 15
@@ -263,8 +270,8 @@ def set_up_wifi():
             if time.monotonic() > deadline:
                 if e.kind == "authorize":
                     raise
-                raise CameraError("The phone did not answer over Wi-Fi. Check that it and the PC are on the "
-                                 "same network and that the router does not isolate devices.") from None
+                raise CameraError(tr("The phone did not answer over Wi-Fi. Check that it and the PC are on the "
+                                    "same network and that the router does not isolate devices.")) from None
 
 
 class Phone:
@@ -300,7 +307,7 @@ class Phone:
             "shell", "getprop ro.build.version.sdk; getprop ro.product.model; getprop ro.build.fingerprint"
         ).splitlines() + [""] * 3)[:3]
         if sdk.strip().isdigit() and int(sdk) < 31:
-            raise CameraError("This phone has an old Android version. Android 12 or newer is required.")
+            raise CameraError(tr("This phone has an old Android version. Android 12 or newer is required."))
         system = f"{system.strip()} scrcpy-{self.version}"
         found = devices.recall(self.serial, system)
         if not found:
@@ -309,7 +316,7 @@ class Phone:
             found = devices.parse(listing, self._adb("shell", "dumpsys media.camera"), model.strip())
             if not found:
                 self.sent.discard(self.serial)
-                raise CameraError("The phone did not report any camera this app can use.")
+                raise CameraError(tr("The phone did not report any camera this app can use."))
         devices.store(self.serial, system, found)
         self.known[self.serial] = found
         return found
@@ -337,8 +344,8 @@ class Phone:
             if l[1] == "device":
                 return l[0]
         if any(l[1] == "unauthorized" for l in cable):
-            raise CameraError("Unlock the phone and tap Allow on the USB debugging prompt.", "authorize")
-        raise CameraError("No phone found on the USB cable.", "usb")
+            raise CameraError(tr("Unlock the phone and tap Allow on the USB debugging prompt."), "authorize")
+        raise CameraError(tr("No phone found on the USB cable."), "usb")
 
     def _find_wifi(self, address):
         try:
@@ -349,13 +356,13 @@ class Phone:
         if state and state.returncode == 0 and state.stdout.strip() == "device":
             return address
         if "authenticate" in output or (state and "unauthorized" in state.stderr):
-            raise CameraError("Unlock the phone and tap Allow on the debugging prompt.", "authorize")
-        raise CameraError(f"Phone not found at {address}.", "wifi")
+            raise CameraError(tr("Unlock the phone and tap Allow on the debugging prompt."), "authorize")
+        raise CameraError(tr("Phone not found at {address}.").format(address=address), "wifi")
 
     def _adb(self, *args):
         r = _run_adb(self.adb, "-s", self.serial, *args)
         if r.returncode:
-            raise CameraError(f"adb failed: {(r.stderr or r.stdout).strip()[:150]}")
+            raise CameraError(tr("adb failed: {error}").format(error=(r.stderr or r.stdout).strip()[:150]))
         return r.stdout
 
     def _read_log(self):
@@ -401,9 +408,9 @@ class Phone:
         self.sent.discard(self.serial)  # push the server again on the next try
         text = "\n".join(self.log)
         if "CAMERA_IN_USE" in text or "Higher-priority" in text or "Camera error" in text:
-            return CameraError("The camera is in use. Close scrcpy, DroidCam or Phone Link.")
+            return CameraError(tr("The camera is in use. Close scrcpy, DroidCam or Phone Link."))
         errors = [l for l in self.log if "ERROR" in l]
-        return CameraError(errors[0][:160] if errors else "The phone stream stopped.")
+        return CameraError(errors[0][:160] if errors else tr("The phone stream stopped."))
 
     def interrupt(self):
         """Unblock a read in progress, from another thread."""
@@ -634,9 +641,10 @@ class Engine:
             if not self.stopping.is_set():
                 self.error_kind = getattr(e, "kind", "")
                 if isinstance(e, TimeoutError):
-                    self.error = "The phone stopped sending images."
+                    self.error = tr("The phone stopped sending images.")
                 else:
-                    self.error = str(e) if isinstance(e, CameraError) else f"Unexpected error: {e}"
+                    self.error = (str(e) if isinstance(e, CameraError)
+                                  else tr("Unexpected error: {error}").format(error=e))
         finally:
             if self.error:
                 self._stop_previous()

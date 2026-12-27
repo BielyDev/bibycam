@@ -1,0 +1,190 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Interface themes. `C` holds the colors in use."""
+from types import SimpleNamespace
+
+_DARK = dict(
+    name="Dark", dark=True, cards=False, grid="", weight=400, bold=600, radius=6, outline=0,
+    title_bar="#1e1f22", center="#313338", sidebar="#2b2d31", footer="#232428", panel="#2b2d31",
+    dialog="#2b2d31", card="transparent", card_border="transparent",
+    inner="#232428", inner_border="#232428", virtual_border="#404249",
+    # texts on the window, and on cards and dialogs
+    text="#dbdee1", strong="#f2f3f5", muted="#949ba4",
+    card_text="#dbdee1", card_strong="#f2f3f5", card_muted="#949ba4", error="#fa777c",
+    # inputs and unselected buttons
+    field="#1e1f22", field_text="#dbdee1", field_muted="#949ba4", field_border="#4e5058",
+    selected="#5865f2", selected_text="#ffffff",
+    item="transparent", item_hover="#35373c", item_selected="#404249", item_selected_text="#ffffff",
+    fold="transparent", fold_text="#949ba4", fold_hover="#dbdee1",
+    primary="#5865f2", primary_hover="#4752c4", primary_text="#ffffff", primary_border="#5865f2",
+    option="#404249", option_hover="#4e5058", option_text="#dbdee1",
+    round="#2b2d31", round_hover="#404249", round_icon="#dbdee1",
+    round_selected="#ffffff", round_selected_icon="#1e1f22", round_disabled="#2e3035",
+    disabled="#5c5e66", hover="#404249",
+    track="#4e5058", fill="#5865f2", handle="#ffffff", handle_border="", switch_off="#80848e",
+    divider="#3a3c43", scroll="#1e1f22", focus="#00a8fc",
+    menu="#111214", menu_text="#dbdee1", menu_border="#1e1f22", menu_selected="#5865f2",
+    menu_selected_text="#ffffff",
+    video="#111214", video_border="", video_text="#f2f3f5", video_muted="#949ba4",
+    green="#23a55a", yellow="#f0b232", red="#da373c", red_hover="#a12828", idle="#80848e",
+    power_on="#248046", power_on_hover="#1a6334", link="#00a8fc",
+)
+
+THEMES = {
+    "dark": _DARK,
+    "light": {
+        **_DARK, "name": "Light", "dark": False,
+        "title_bar": "#e3e5e8", "center": "#ffffff", "sidebar": "#f2f3f5", "footer": "#e3e5e8",
+        "panel": "#f2f3f5", "dialog": "#ffffff",
+        "inner": "#ffffff", "inner_border": "#d9dbdf", "virtual_border": "#d9dbdf",
+        "text": "#2e3338", "strong": "#060607", "muted": "#5c5e66",
+        "card_text": "#2e3338", "card_strong": "#060607", "card_muted": "#5c5e66", "error": "#c62a2f",
+        "field": "#e3e5e8", "field_text": "#2e3338", "field_muted": "#5c5e66", "field_border": "#b5bac1",
+        "item_hover": "#e6e8eb", "item_selected": "#d7d9dc", "item_selected_text": "#060607",
+        "fold_text": "#5c5e66", "fold_hover": "#060607",
+        "option": "#e3e5e8", "option_hover": "#d4d7dc", "option_text": "#2e3338",
+        "round": "#e3e5e8", "round_hover": "#d4d7dc", "round_icon": "#2e3338",
+        "round_selected": "#5865f2", "round_selected_icon": "#ffffff", "round_disabled": "#f2f3f5",
+        "disabled": "#a5a9b1", "hover": "#dfe1e5",
+        "track": "#c4c9d0", "handle_border": "#5865f2", "divider": "#dcdee2", "scroll": "#c4c9d0",
+        "focus": "#0077c2", "menu": "#ffffff", "menu_text": "#2e3338", "menu_border": "#c4c9d0",
+        "link": "#0067b0",
+    },
+    "bibytuber": {
+        **_DARK, "name": "BiByTuber", "cards": True, "grid": "#332e4e", "weight": 600, "bold": 800,
+        "radius": 8, "outline": 3,
+        "title_bar": "#344568", "center": "#211c3b", "sidebar": "#354159", "footer": "#2b3549",
+        "panel": "#5a6f98", "dialog": "#d9cead", "card": "#d9cead", "card_border": "#344568",
+        "inner": "#e6ddc2", "inner_border": "#344568", "virtual_border": "#344568",
+        "text": "#e6ddc2", "strong": "#f3ecd6", "muted": "#b9c3d8",
+        "card_text": "#344568", "card_strong": "#2a3856", "card_muted": "#4d5a78", "error": "#a3222b",
+        "field": "#344568", "field_text": "#e6ddc2", "field_muted": "#d9cead", "field_border": "#344568",
+        "selected": "#9db4e0", "selected_text": "#22304d",
+        "item": "transparent", "item_hover": "#44537a", "item_selected": "#d9cead",
+        "item_selected_text": "#344568",
+        "fold": "#344568", "fold_text": "#e6ddc2", "fold_hover": "#ffffff",
+        "primary": "#344568", "primary_hover": "#465b87", "primary_text": "#f3ecd6",
+        "primary_border": "#d9cead",
+        "option": "#344568", "option_hover": "#465b87", "option_text": "#f3ecd6",
+        "round": "#344568", "round_hover": "#465b87", "round_icon": "#f3ecd6",
+        "round_selected": "#9db4e0", "round_selected_icon": "#22304d", "round_disabled": "#c4b993",
+        "disabled": "#968d70", "hover": "#c6ba95",
+        "track": "#a89e7f", "fill": "#344568", "handle": "#f3ecd6", "handle_border": "#344568",
+        "switch_off": "#8f876d", "divider": "#5b6883", "scroll": "#d9cead", "focus": "#c2571a",
+        "menu": "#d9cead", "menu_text": "#344568", "menu_border": "#344568", "menu_selected": "#344568",
+        "menu_selected_text": "#f3ecd6",
+        "video": "#17132b", "video_border": "#d9cead", "video_text": "#f3ecd6", "video_muted": "#b9c3d8",
+        "green": "#2f8f57", "red": "#b8373f", "red_hover": "#93272e", "power_on": "#2f7d4d",
+        "power_on_hover": "#24633c", "idle": "#9aa3b5", "link": "#cfe0ff",
+    },
+}
+
+C = SimpleNamespace(**_DARK)
+
+
+def use(key):
+    C.__dict__.update(THEMES.get(key, _DARK))
+
+
+def stylesheet():
+    line = f"{C.outline or 1}px solid"
+    return f"""
+QWidget {{ font-family: "Segoe UI"; font-size: 14px; font-weight: {C.weight}; color: {C.text}; }}
+QToolTip {{ background: {C.menu}; color: {C.menu_text}; border: 1px solid {C.menu_border}; padding: 6px 8px; }}
+#root, #center {{ background: {C.center}; }}
+#sidebar, #list {{ background: {C.sidebar}; }}
+#panel, #content {{ background: {C.panel}; }}
+#footer {{ background: {C.footer}; }}
+#title {{ font-size: 16px; font-weight: {C.bold}; color: {C.strong}; }}
+#section {{ font-size: 12px; font-weight: {max(C.bold, 700)}; color: {C.muted}; }}
+#muted, #value {{ font-size: 12px; color: {C.muted}; }}
+#error {{ font-size: 12px; color: {C.error}; }}
+#divider {{ background: {C.divider}; border: none; }}
+
+QDialog {{ background: {C.dialog}; }}
+#sectionCard {{ background: {C.card}; border: none; border-radius: {C.radius + 2}px; }}
+#sectionBody {{ background: transparent; }}
+#strip {{ background: {C.card}; border-radius: {C.radius + 2}px; }}
+QDialog QLabel, #sectionCard QLabel, #strip QLabel, #virtual QLabel {{ color: {C.card_text}; }}
+QDialog #title, #virtual #title {{ color: {C.card_strong}; }}
+QDialog #section, QDialog #muted, #sectionCard #muted, #sectionCard #value, #strip #value,
+#virtual #muted {{ color: {C.card_muted}; }}
+QDialog #error, #sectionCard #error {{ color: {C.error}; }}
+#videoTitle {{ font-size: 16px; font-weight: {C.bold}; color: {C.video_text}; }}
+#videoMuted {{ font-size: 12px; color: {C.video_muted}; }}
+
+#item {{ text-align: left; padding: 8px 10px; border: none; border-radius: {C.radius}px;
+         background: {C.item}; color: {C.muted}; font-weight: {max(C.weight, 500)}; }}
+#item:hover {{ background: {C.item_hover}; color: {C.text}; }}
+#item:checked {{ background: {C.item_selected}; color: {C.item_selected_text}; }}
+#segment {{ background: {C.field}; border: none; border-radius: {C.radius}px; padding: 7px 0;
+            color: {C.field_muted}; }}
+#segment:hover {{ color: {C.field_text}; }}
+#segment:checked {{ background: {C.selected}; color: {C.selected_text}; font-weight: {C.bold}; }}
+#item:focus, #segment:focus, #round:focus, #iconButton:focus, #primary:focus, #fold:focus,
+#effectFold:focus, #version:focus {{ border: 2px solid {C.focus}; }}
+#round {{ background: {C.round}; border: none; border-radius: 24px; }}
+#round:hover {{ background: {C.round_hover}; }}
+#round:checked {{ background: {C.round_selected}; }}
+#round:disabled {{ background: {C.round_disabled}; }}
+#iconButton {{ background: transparent; border: none; border-radius: {C.radius}px; }}
+#iconButton:hover {{ background: {C.hover}; }}
+#sidebar #iconButton:hover {{ background: {C.option_hover}; }}
+#powerButton {{ background: {C.red}; border: none; border-radius: 24px; }}
+#powerButton:hover {{ background: {C.red_hover}; }}
+#powerButton[off="true"] {{ background: {C.power_on}; }}
+#powerButton[off="true"]:hover {{ background: {C.power_on_hover}; }}
+
+#primary {{ background: {C.primary}; color: {C.primary_text}; border: 2px solid {C.primary_border};
+            border-radius: {C.radius}px; padding: 7px 16px; font-weight: {C.bold}; }}
+#primary:hover {{ background: {C.primary_hover}; }}
+#secondary {{ background: transparent; border: none; border-radius: {C.radius}px; padding: 9px 14px; }}
+#secondary:hover {{ text-decoration: underline; }}
+QDialog #secondary {{ color: {C.card_text}; }}
+#danger {{ background: {C.red}; color: #ffffff; border: none; border-radius: {C.radius}px;
+           padding: 9px 18px; font-weight: {C.bold}; }}
+#danger:hover {{ background: {C.red_hover}; }}
+#option, QColorDialog QPushButton, QMessageBox QPushButton {{ background: {C.option}; color: {C.option_text};
+    border: none; border-radius: {C.radius}px; padding: 7px 14px; }}
+#option:hover, QColorDialog QPushButton:hover, QMessageBox QPushButton:hover {{
+    background: {C.option_hover}; }}
+#option:focus {{ border: 2px solid {C.focus}; padding: 5px 12px; }}
+#version {{ background: transparent; border: none; border-radius: 4px; padding: 4px 6px;
+            font-size: 12px; color: {C.muted}; }}
+#version:hover {{ color: {C.link}; text-decoration: underline; }}
+
+#card {{ background: {C.inner}; border: {max(C.outline - 1, 1)}px solid {C.inner_border};
+         border-radius: {C.radius + 2}px; }}
+#virtual {{ background: {C.card if C.cards else C.inner}; border: {line} {C.virtual_border};
+            border-radius: 10px; }}
+#virtual[active="true"] {{ border-color: {C.green}; }}
+#fold {{ text-align: {"center" if C.cards else "left"}; background: {C.fold}; border: none;
+         border-radius: {C.radius}px; padding: {"8px" if C.cards else "6px 4px"};
+         font-size: 12px; font-weight: {max(C.bold, 700)}; color: {C.fold_text}; }}
+#fold:hover {{ color: {C.fold_hover}; }}
+#effectFold {{ text-align: left; background: transparent; border: none; border-radius: {C.radius}px;
+               padding: 4px 0; font-weight: {C.bold}; color: {C.card_text}; }}
+#effectFold:hover {{ color: {C.card_strong}; }}
+
+QLineEdit, QSpinBox {{ background: {C.field}; color: {C.field_text}; border: 1px solid {C.field_border};
+    border-radius: {C.radius}px; padding: 9px 10px; selection-background-color: {C.selected};
+    selection-color: {C.selected_text}; }}
+QSpinBox {{ padding: 3px 6px; }}
+QLineEdit:focus {{ border-color: {C.focus}; }}
+QMenu {{ background: {C.menu}; border: {line} {C.menu_border}; padding: 6px; }}
+QMenu::item {{ padding: 8px 14px; border-radius: 4px; color: {C.menu_text}; }}
+QMenu::item:selected {{ background: {C.menu_selected}; color: {C.menu_selected_text}; }}
+QMenu::item:disabled {{ color: {C.disabled}; background: transparent; }}
+QMenu::separator {{ height: 1px; background: {C.divider}; margin: 4px 6px; }}
+QComboBox {{ background: {C.field}; color: {C.field_text}; border: none; border-radius: {C.radius}px;
+             padding: 8px 10px; }}
+QComboBox:focus {{ border: 2px solid {C.focus}; padding: 6px 8px; }}
+QComboBox::drop-down {{ border: none; width: 0; }}
+QComboBox QAbstractItemView {{ background: {C.field}; color: {C.field_text}; border: none; outline: none;
+    padding: 4px; selection-background-color: {C.selected}; selection-color: {C.selected_text}; }}
+QScrollArea {{ border: none; background: {C.panel}; }}
+#sidebar QScrollArea {{ background: {C.sidebar}; }}
+QScrollBar:vertical {{ background: transparent; width: 8px; }}
+QScrollBar::handle:vertical {{ background: {C.scroll}; border-radius: 4px; min-height: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+"""

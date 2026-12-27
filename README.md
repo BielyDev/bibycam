@@ -14,6 +14,7 @@ Use an Android phone's camera as a webcam on Windows, over USB or Wi-Fi, with no
 - Output through the OBS Virtual Camera, for Discord, Zoom, etc.
 - Clean window to capture in OBS
 - Profiles: two built in (Live and Natural) plus your own, with camera, quality, fps, rotation, zoom, image, border and effects, saved automatically
+- Themes (Dark, Light and BiByTuber) and languages (English, Português and Español)
 - Collapsible sections, and the last state is saved automatically
 
 ## Requirements
@@ -44,6 +45,10 @@ This lasts until the phone restarts. Only use it on networks you trust: while ac
 Everything you change is saved automatically to the selected profile. The **+** creates a profile from the current image. In the three-dot menu, built-in profiles have **Reset profile**, and yours have **Rename** and **Delete**.
 
 The border can be straight, rounded or a circle. For a transparent background in OBS, pick a strong green background and use the Chroma Key filter.
+
+## Adding a language
+
+Copy a file from the `languages` folder, change the `language` name and translate the right-hand texts, keeping the parts in braces such as `{name}`. The new language appears in the settings.
 
 ## Creating an effect
 
@@ -90,6 +95,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 - `effects.py`: reads and runs the shaders
 - `border.py`: image shape and frame
 - `obs_webcam.py`: sends images to the OBS Virtual Camera
+- `theme.py`: colors and styles of each theme
+- `i18n.py`: interface languages
 - `legacy.py`: converts settings from older versions
 
 ## License

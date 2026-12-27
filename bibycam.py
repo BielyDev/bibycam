@@ -7,7 +7,8 @@ import sys
 import threading
 
 import cv2
-from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QByteArray, QLibraryInfo, QPointF, QRectF, QSize, Qt, QTimer, QTranslator, QUrl, Signal)
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -15,19 +16,20 @@ from PySide6.QtWidgets import (
     QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QToolButton, QVBoxLayout, QWidget)
 
-import device as devices
 import border
+import device as devices
 import effects
+import i18n
+import theme
 from capture import (
     ADJUSTMENTS, CONFIG, LIVE_LOOK, PROFILE_KEYS, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
     Webcam, load_config, load_profiles, output_size, set_up_wifi, wifi_address, write_json)
+from i18n import tr
+from theme import C
 
 NAME = "BiByCam"
 VERSION = "1.0.0"
 WEBSITE = "https://bielydev.itch.io/bibycam"
-BACKGROUND, SIDEBAR, CENTER, HIGHLIGHT = "#1e1f22", "#2b2d31", "#313338", "#404249"
-TEXT, MUTED, ACCENT = "#dbdee1", "#949ba4", "#5865f2"
-GREEN, YELLOW, RED = "#23a55a", "#f0b232", "#da373c"
 
 # built-in profiles: the original keeps the current camera, quality, fps and mirroring
 NEUTRAL = dict(rotation="0", zoom=0, effects=[], **border.DEFAULTS)
@@ -35,80 +37,6 @@ BUILTIN = {
     "Live": {**NEUTRAL, **LIVE_LOOK},
     "Natural": {**NEUTRAL, **dict.fromkeys(ADJUSTMENTS, 0.0)},
 }
-
-STYLE = f"""
-* {{ font-family: "Segoe UI"; font-size: 14px; color: {TEXT}; }}
-QToolTip {{ background: #111214; color: {TEXT}; border: none; padding: 6px 8px; }}
-#root, #center {{ background: {CENTER}; }}
-#sidebar, #panel, #content, #list, QDialog {{ background: {SIDEBAR}; }}
-#footer {{ background: #232428; }}
-#title {{ font-size: 16px; font-weight: 600; color: #f2f3f5; }}
-#section {{ font-size: 12px; font-weight: 700; color: {MUTED}; }}
-#muted {{ font-size: 12px; color: {MUTED}; }}
-#value {{ font-size: 12px; color: {MUTED}; }}
-#item {{ text-align: left; padding: 8px 10px; border: none; border-radius: 6px;
-         background: transparent; color: {MUTED}; font-weight: 500; }}
-#item:hover {{ background: #35373c; color: {TEXT}; }}
-#item:checked {{ background: {HIGHLIGHT}; color: #ffffff; }}
-#item:focus, #segment:focus, #round:focus, #iconButton:focus, #primary:focus {{ border: 2px solid #00a8fc; }}
-#segment {{ background: {BACKGROUND}; border: none; border-radius: 6px; padding: 7px 0; color: {MUTED}; }}
-#segment:hover {{ color: {TEXT}; }}
-#segment:checked {{ background: {ACCENT}; color: #ffffff; font-weight: 600; }}
-#round {{ background: {SIDEBAR}; border: none; border-radius: 24px; }}
-#round:hover {{ background: {HIGHLIGHT}; }}
-#round:checked {{ background: #ffffff; }}
-#round:disabled {{ background: #2e3035; }}
-#secondary {{ background: transparent; border: none; border-radius: 6px; padding: 9px 14px; }}
-#secondary:hover {{ background: {HIGHLIGHT}; }}
-#option {{ background: {HIGHLIGHT}; border: none; border-radius: 6px; padding: 7px 14px; }}
-#option:hover {{ background: #4e5058; }}
-#option:focus {{ border: 2px solid #00a8fc; padding: 5px 12px; }}
-#danger {{ background: {RED}; color: #ffffff; border: none; border-radius: 6px;
-           padding: 9px 18px; font-weight: 600; }}
-#danger:hover {{ background: #a12828; }}
-#error {{ font-size: 12px; color: #fa777c; }}
-QLineEdit {{ background: {BACKGROUND}; border: 1px solid {BACKGROUND}; border-radius: 6px; padding: 9px 10px;
-             selection-background-color: {ACCENT}; }}
-QLineEdit:focus {{ border-color: {ACCENT}; }}
-QMenu {{ background: #111214; border: 1px solid {BACKGROUND}; padding: 6px; }}
-QMenu::item {{ padding: 8px 14px; border-radius: 4px; }}
-QMenu::item:selected {{ background: {ACCENT}; color: #ffffff; }}
-QMenu::separator {{ height: 1px; background: {HIGHLIGHT}; margin: 4px 6px; }}
-#version {{ background: transparent; border: none; border-radius: 4px; padding: 4px 6px;
-           font-size: 12px; color: {MUTED}; }}
-#version:hover {{ color: #00a8fc; text-decoration: underline; }}
-#version:focus {{ border: 2px solid #00a8fc; }}
-#card {{ background: #232428; border-radius: 8px; }}
-#virtual {{ background: #232428; border: 1px solid {HIGHLIGHT}; border-radius: 10px; }}
-#virtual[active="true"] {{ border-color: {GREEN}; }}
-#divider {{ background: #3a3c43; border: none; }}
-#fold {{ text-align: left; background: transparent; border: none; border-radius: 6px;
-          padding: 6px 4px; font-size: 12px; font-weight: 700; color: {MUTED}; }}
-#fold:hover {{ color: {TEXT}; }}
-#effectFold {{ text-align: left; background: transparent; border: none; border-radius: 6px;
-                padding: 4px 0; font-weight: 600; }}
-#effectFold:hover {{ color: #ffffff; }}
-#fold:focus, #effectFold:focus {{ border: 2px solid #00a8fc; }}
-#steps {{ color: {TEXT}; }}
-#iconButton {{ background: transparent; border: none; border-radius: 6px; }}
-#iconButton:hover {{ background: {HIGHLIGHT}; }}
-#powerButton {{ background: {RED}; border: none; border-radius: 24px; }}
-#powerButton:hover {{ background: #a12828; }}
-#powerButton[off="true"] {{ background: #248046; }}
-#powerButton[off="true"]:hover {{ background: #1a6334; }}
-#primary {{ background: {ACCENT}; color: #ffffff; border: none; border-radius: 6px;
-             padding: 9px 18px; font-weight: 600; }}
-#primary:hover {{ background: #4752c4; }}
-QComboBox {{ background: {BACKGROUND}; border: none; border-radius: 6px; padding: 8px 10px; }}
-QComboBox::drop-down {{ border: none; width: 0; }}
-QComboBox QAbstractItemView {{ background: {SIDEBAR}; border: 1px solid {BACKGROUND}; outline: none;
-                               padding: 4px; selection-background-color: {HIGHLIGHT}; }}
-QScrollArea {{ border: none; background: {SIDEBAR}; }}
-QScrollBar:vertical {{ background: transparent; width: 8px; }}
-QScrollBar::handle:vertical {{ background: {BACKGROUND}; border-radius: 4px; min-height: 30px; }}
-QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
-QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
-"""
 
 ICONS = {
     "opened": '<path d="M6 9l6 6 6-6"/>',
@@ -126,7 +54,8 @@ ICONS = {
     "rotation": '<path d="M21 3v6h-6"/><path d="M20.5 13a9 9 0 1 1-2.2-7.4L21 9"/>',
     "torch": '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>',
     "window": '<path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
-    "settings": '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1'
+    "settings": '<circle cx="12" cy="12" r="3.2"/>'
+                '<path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1'
                 'M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/><circle cx="12" cy="12" r="6.6"/>',
     "power": '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
 }
@@ -145,9 +74,9 @@ def pixmap_svg(name, color, size=20, dpr=2):
 
 
 @functools.cache
-def icon(name, color=TEXT, active_color=None):
+def icon(name, color, active_color=None, disabled="#5c5e66"):
     ic = QIcon(pixmap_svg(name, color))
-    ic.addPixmap(pixmap_svg(name, "#5c5e66"), QIcon.Mode.Disabled)
+    ic.addPixmap(pixmap_svg(name, disabled), QIcon.Mode.Disabled)
     if active_color:
         ic.addPixmap(pixmap_svg(name, active_color), QIcon.Mode.Normal, QIcon.State.On)
     return ic
@@ -159,7 +88,7 @@ def app_icon():
     p = QPainter(pm)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(ACCENT))
+    p.setBrush(QColor("#5865f2"))
     p.drawRoundedRect(0, 0, 64, 64, 18, 18)
     p.drawPixmap(14, 14, pixmap_svg("camera", "#ffffff", 36, 1))
     p.end()
@@ -172,11 +101,11 @@ def label(text, name):
     return r
 
 
-def dark_title_bar(window):
-    """Paint the title bar (the exact color only works on Windows 11)."""
-    c = QColor(BACKGROUND)
+def paint_title_bar(window):
+    """Paint the title bar with the theme (the exact color only works on Windows 11)."""
+    c = QColor(C.title_bar)
     dwm = ctypes.windll.dwmapi
-    for attribute, value in ((20, 1), (35, c.red() | c.green() << 8 | c.blue() << 16)):
+    for attribute, value in ((20, int(C.dark)), (35, c.red() | c.green() << 8 | c.blue() << 16)):
         v = ctypes.c_int(value)
         dwm.DwmSetWindowAttribute(ctypes.c_void_p(int(window.winId())), attribute, ctypes.byref(v), 4)
 
@@ -199,20 +128,41 @@ class Video(QWidget):
                 path = QPainterPath()
                 path.addRoundedRect(QRectF(self.rect()), self.radius, self.radius)
                 p.setClipPath(path)
-            p.fillRect(self.rect(), QColor("#111214" if self.radius else "#000000"))
-            if self.frame is None:
-                return
-            img, dpr = self.frame, self.devicePixelRatioF()
-            h, w = img.shape[:2]
-            lw, lh = self.width() * dpr, self.height() * dpr
-            scale = min(lw / w, lh / h)
-            nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
-            if (nw, nh) != (w, h):
-                img = cv2.resize(img, (nw, nh),
-                                 interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
-            qimg = QImage(img.data, nw, nh, nw * 3, QImage.Format.Format_BGR888)
-            qimg.setDevicePixelRatio(dpr)
-            p.drawImage(QPointF((lw - nw) / 2 / dpr, (lh - nh) / 2 / dpr), qimg)
+            p.fillRect(self.rect(), QColor(C.video if self.radius else "#000000"))
+            if self.frame is not None:
+                self._paint_frame(p)
+            if self.radius and C.video_border:
+                p.setClipping(False)
+                p.setPen(QPen(QColor(C.video_border), 3))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), self.radius, self.radius)
+
+    def _paint_frame(self, p):
+        img, dpr = self.frame, self.devicePixelRatioF()
+        h, w = img.shape[:2]
+        lw, lh = self.width() * dpr, self.height() * dpr
+        scale = min(lw / w, lh / h)
+        nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
+        if (nw, nh) != (w, h):
+            img = cv2.resize(img, (nw, nh),
+                             interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
+        qimg = QImage(img.data, nw, nh, nw * 3, QImage.Format.Format_BGR888)
+        qimg.setDevicePixelRatio(dpr)
+        p.drawImage(QPointF((lw - nw) / 2 / dpr, (lh - nh) / 2 / dpr), qimg)
+
+
+class Center(QFrame):
+    """Background of the middle area; some themes draw a grid on it."""
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if C.grid:
+            with QPainter(self) as p:
+                p.setPen(QPen(QColor(C.grid), 3))
+                for x in range(60, self.width(), 100):
+                    p.drawLine(x, 0, x, self.height())
+                for y in range(60, self.height(), 100):
+                    p.drawLine(0, y, self.width(), y)
 
 
 class CleanWindow(Video):
@@ -240,8 +190,8 @@ class Switch(QAbstractButton):
     def paintEvent(self, _e):
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor("#00a8fc"), 2) if self.hasFocus() else Qt.PenStyle.NoPen)
-            p.setBrush(QColor(GREEN if self.isChecked() else "#80848e"))
+            p.setPen(QPen(QColor(C.focus), 2) if self.hasFocus() else Qt.PenStyle.NoPen)
+            p.setBrush(QColor(C.green if self.isChecked() else C.switch_off))
             p.drawRoundedRect(QRectF(1, 1, 38, 22), 11, 11)
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor("#ffffff"))
@@ -261,7 +211,7 @@ class Slider(QSlider):
         self.setFixedHeight(22)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        self.setToolTip("Double-click to restore the default")
+        self.setToolTip(tr("Double-click to restore the default"))
 
     def _x(self, value):
         fraction = (value - self.minimum()) / (self.maximum() - self.minimum())
@@ -293,13 +243,13 @@ class Slider(QSlider):
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setPen(Qt.PenStyle.NoPen)
             middle, x, zero = self.height() / 2, self._x(self.value()), self._x(max(self.minimum(), 0))
-            p.setBrush(QColor("#4e5058"))
+            p.setBrush(QColor(C.track))
             p.drawRoundedRect(QRectF(self.MARGIN, middle - 3, self.width() - 2 * self.MARGIN, 6), 3, 3)
-            p.setBrush(QColor(ACCENT))
+            p.setBrush(QColor(C.fill))
             p.drawRoundedRect(QRectF(min(x, zero), middle - 3, abs(x - zero), 6), 3, 3)
-            if self.hasFocus():
-                p.setPen(QPen(QColor("#00a8fc"), 2))
-            p.setBrush(QColor("#ffffff"))
+            if self.hasFocus() or C.handle_border:
+                p.setPen(QPen(QColor(C.focus if self.hasFocus() else C.handle_border), 2.5 if C.cards else 2))
+            p.setBrush(QColor(C.handle))
             p.drawEllipse(QPointF(x, middle), 7, 7)
 
 
@@ -311,7 +261,7 @@ class Picker(QComboBox):
         super().paintEvent(e)
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor(MUTED), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+            p.setPen(QPen(QColor(C.field_muted), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
                           Qt.PenJoinStyle.RoundJoin))
             x, y = self.width() - 18, self.height() / 2
             p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
@@ -329,7 +279,7 @@ class ColorButton(QAbstractButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setAccessibleName(title)
-        self.setToolTip("Choose color")
+        self.setToolTip(tr("Choose color"))
         self.clicked.connect(self.choose)
 
     def display(self, color):
@@ -342,20 +292,20 @@ class ColorButton(QAbstractButton):
         d.setWindowTitle(self.title)
         d.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog)
         d.currentColorChanged.connect(lambda c: self.changed.emit(c.name()))
-        dark_title_bar(d)
+        paint_title_bar(d)
         if not d.exec():
             self.changed.emit(before)
 
     def paintEvent(self, _e):
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor("#00a8fc" if self.hasFocus() else "#4e5058"), 1.5))
-            p.setBrush(QColor(BACKGROUND))
+            p.setPen(QPen(QColor(C.focus if self.hasFocus() else C.field_border), 1.5))
+            p.setBrush(QColor(C.field))
             p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 6, 6)
             p.setPen(QPen(QColor("#6d6f78"), 1))
             p.setBrush(QColor(self.color))
             p.drawRoundedRect(QRectF(6, 6, 16, 16), 4, 4)
-            p.setPen(QColor(TEXT))
+            p.setPen(QColor(C.field_text))
             font = p.font()
             font.setPixelSize(12)
             p.setFont(font)
@@ -367,8 +317,11 @@ class Section(QWidget):
 
     def __init__(self, title, on_toggle, action=None):
         super().__init__()
+        self.setObjectName("sectionCard")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        margin = 8 if C.cards else 0
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setContentsMargins(margin, margin, margin, margin)
         outer.setSpacing(0)
         top = QHBoxLayout()
         self.button = QPushButton(title, objectName="fold")
@@ -380,7 +333,7 @@ class Section(QWidget):
         if action:
             top.addWidget(action)
         outer.addLayout(top)
-        self.body = QWidget(objectName="content")
+        self.body = QWidget(objectName="sectionBody")
         self.inner = QVBoxLayout(self.body)
         self.inner.setContentsMargins(4, 8, 4, 6)
         self.inner.setSpacing(8)
@@ -388,8 +341,8 @@ class Section(QWidget):
 
     def set_open(self, is_open):
         self.button.setChecked(is_open)
-        self.button.setIcon(icon("opened" if is_open else "closed", MUTED))
-        self.button.setToolTip("Hide" if is_open else "Show")
+        self.button.setIcon(icon("opened" if is_open else "closed", C.fold_text))
+        self.button.setToolTip(tr("Hide") if is_open else tr("Show"))
         self.body.setVisible(is_open)
 
 
@@ -407,26 +360,26 @@ class UsbDialog(QDialog):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("USB debugging")
+        self.setWindowTitle(tr("USB debugging"))
         self.setFixedWidth(460)
         d = QVBoxLayout(self)
         d.setContentsMargins(24, 22, 24, 18)
         d.setSpacing(12)
-        d.addWidget(label("How to turn on USB debugging", "title"))
+        d.addWidget(label(tr("How to turn on USB debugging"), "title"))
         for n, step in enumerate(self.STEPS, 1):
-            t = label(f"{n}. {step}", "steps")
+            t = label(f"{n}. {tr(step)}", "steps")
             t.setWordWrap(True)
             d.addWidget(t)
-        note = label("Some cables only charge: if the phone does not show up, try another one. "
-                      "Only allow computers you trust, because debugging gives broad "
-                      "access to the phone.", "muted")
+        note = label(tr("Some cables only charge: if the phone does not show up, try another one. "
+                         "Only allow computers you trust, because debugging gives broad "
+                         "access to the phone."), "muted")
         note.setWordWrap(True)
         d.addWidget(note)
-        ok = QPushButton("Got it", objectName="primary")
+        ok = QPushButton(tr("Got it"), objectName="primary")
         ok.setDefault(True)
         ok.clicked.connect(self.accept)
         d.addWidget(ok, 0, Qt.AlignmentFlag.AlignRight)
-        dark_title_bar(self)
+        paint_title_bar(self)
 
 
 class WifiDialog(QDialog):
@@ -437,24 +390,24 @@ class WifiDialog(QDialog):
     def __init__(self, parent, address, before):
         super().__init__(parent)
         self.before = before  # turns the camera off before touching the phone's adb
-        self.setWindowTitle("Wi-Fi connection")
+        self.setWindowTitle(tr("Wi-Fi connection"))
         self.setFixedWidth(460)
         d = QVBoxLayout(self)
         d.setContentsMargins(24, 22, 24, 18)
         d.setSpacing(10)
-        d.addWidget(label("Connect over Wi-Fi", "title"))
-        self._add_text(d, "The phone and the PC must be on the same network. The cable is only needed "
-                       "for setup, and again whenever the phone restarts.")
-        self.b_cable = QPushButton("Set up over the USB cable", objectName="primary")
+        d.addWidget(label(tr("Connect over Wi-Fi"), "title"))
+        self._add_text(d, tr("The phone and the PC must be on the same network. The cable is only needed "
+                          "for setup, and again whenever the phone restarts."))
+        self.b_cable = QPushButton(tr("Set up over the USB cable"), objectName="primary")
         self.b_cable.clicked.connect(self.by_cable)
         d.addWidget(self.b_cable)
         d.addSpacing(6)
-        self._add_text(d, "Or, if it is already set up, type the phone's address:")
+        self._add_text(d, tr("Or, if it is already set up, type the phone's address:"))
         row = QHBoxLayout()
         self.field = QLineEdit(address)
         self.field.setPlaceholderText("192.168.0.10:5555")
-        self.field.setAccessibleName("Phone address")
-        self.b_use = QPushButton("Connect", objectName="secondary")
+        self.field.setAccessibleName(tr("Phone address"))
+        self.b_use = QPushButton(tr("Connect"), objectName="secondary")
         self.b_use.clicked.connect(self.by_address)
         row.addWidget(self.field, 1)
         row.addWidget(self.b_use)
@@ -462,13 +415,13 @@ class WifiDialog(QDialog):
         self.notice = label("", "error")
         self.notice.setWordWrap(True)
         d.addWidget(self.notice)
-        self._add_text(d, "Only use this on networks you trust: while active, the phone accepts debugging "
-                       "requests over the network. Restarting the phone turns it off.")
+        self._add_text(d, tr("Only use this on networks you trust: while active, the phone accepts debugging "
+                          "requests over the network. Restarting the phone turns it off."))
         for b in (self.b_cable, self.b_use):
             b.setAutoDefault(False)
         self.field.returnPressed.connect(self.by_address)
         self.ready.connect(self._finished)
-        dark_title_bar(self)
+        paint_title_bar(self)
 
     def _add_text(self, d, text):
         t = label(text, "muted")
@@ -480,12 +433,12 @@ class WifiDialog(QDialog):
         if self.address:
             self.accept()
         else:
-            self.notice.setText("Type an address like 192.168.0.10:5555.")
+            self.notice.setText(tr("Type an address like 192.168.0.10:5555."))
 
     def by_cable(self):
         self.setEnabled(False)
         self.notice.setText("")
-        self.b_cable.setText("Setting up...")
+        self.b_cable.setText(tr("Setting up..."))
         wait = self.before()
 
         def work():
@@ -495,12 +448,12 @@ class WifiDialog(QDialog):
             except CameraError as e:
                 self.ready.emit("", str(e))
             except Exception as e:
-                self.ready.emit("", f"Unexpected error: {e}")
+                self.ready.emit("", tr("Unexpected error: {error}").format(error=e))
         threading.Thread(target=work, daemon=True).start()
 
     def _finished(self, address, error):
         self.setEnabled(True)
-        self.b_cable.setText("Set up over the USB cable")
+        self.b_cable.setText(tr("Set up over the USB cable"))
         self.notice.setText(error)
         if address:
             self.address = address
@@ -529,8 +482,8 @@ class Dialog(QDialog):
             d.addWidget(t)
         self.field = QLineEdit(value)
         self.field.setMaxLength(24)
-        self.field.setPlaceholderText("Profile name")
-        self.field.setAccessibleName("Profile name")
+        self.field.setPlaceholderText(tr("Profile name"))
+        self.field.setAccessibleName(tr("Profile name"))
         self.field.selectAll()
         self.error = label("", "error")
         self.field.textChanged.connect(lambda _: self.error.setText(""))
@@ -539,7 +492,7 @@ class Dialog(QDialog):
             d.addWidget(self.error)
         row = QHBoxLayout()
         row.addStretch()
-        cancel = QPushButton("Cancel", objectName="secondary")
+        cancel = QPushButton(tr("Cancel"), objectName="secondary")
         cancel.setAutoDefault(False)
         cancel.clicked.connect(self.reject)
         ok = QPushButton(action, objectName="primary" if validate else "danger")
@@ -548,7 +501,7 @@ class Dialog(QDialog):
         row.addWidget(cancel)
         row.addWidget(ok)
         d.addLayout(row)
-        dark_title_bar(self)
+        paint_title_bar(self)
 
     def name(self):
         return " ".join(self.field.text().split())
@@ -564,38 +517,42 @@ class Dialog(QDialog):
 class SettingsDialog(QDialog):
     """App settings. Every change applies and is saved right away."""
 
+    REOPEN = 2  # the theme or language changed: show it again with the new look
+
     def __init__(self, main):
         super().__init__(main)
         self.main = main
-        self.setWindowTitle("Settings")
-        self.setFixedWidth(480)
+        self.setWindowTitle(tr("Settings"))
+        self.setFixedWidth(540)
         self.d = QVBoxLayout(self)
         self.d.setContentsMargins(24, 22, 24, 18)
         self.d.setSpacing(12)
-        self.d.addWidget(label("Settings", "title"))
+        self.d.addWidget(label(tr("Settings"), "title"))
 
-        self._group("GENERAL")
-        self.i_start = self._switch("Start the camera when the app opens", "start_camera")
-        self.i_top = self._switch("Keep the window on top", "on_top", main.keep_on_top)
+        self._group(tr("APPEARANCE"))
+        self.c_language = self._picker(tr("Language"), "language", i18n.available().items(), self._rebuild)
+        self.c_theme = self._picker(tr("Theme"), "theme", ((k, tr(t["name"])) for k, t in theme.THEMES.items()),
+                                    self._rebuild)
 
-        self._group("PHONE")
-        self.c_mbps = Picker()
-        for n in WIFI_MBPS:
-            self.c_mbps.addItem(f"{n} Mbps", n)
-        self.c_mbps.setCurrentIndex(self.c_mbps.findData(main.cfg["wifi_mbps"]))
-        self.c_mbps.activated.connect(lambda _: main.change(
-            "wifi_mbps", self.c_mbps.currentData(), main.engine and main.cfg["connection"] == "wifi"))
-        self._row("Wi-Fi quality", self.c_mbps, "Higher looks better, but needs a stronger network.")
-        self._button("Wi-Fi connection", "Set up", self._then(main.open_wifi))
-        self._button("USB debugging", "How to turn on", main.usb_help)
-        self._button("Detect the cameras again", "Detect", self._then(main.detect_again),
-                     "Use it if a camera or quality is missing.")
+        self._group(tr("GENERAL"))
+        self.i_start = self._switch(tr("Start the camera when the app opens"), "start_camera")
+        self.i_top = self._switch(tr("Keep the window on top"), "on_top", main.keep_on_top)
 
-        self._group("ABOUT")
-        self._button("Shaders folder", "Open", main.open_folder)
-        self._button(f"{NAME} {VERSION}", "Website", lambda: QDesktopServices.openUrl(QUrl(WEBSITE)),
-                     "Free and open source, GPL v3 or later.")
-        dark_title_bar(self)
+        self._group(tr("PHONE"))
+        self.c_mbps = self._picker(
+            tr("Wi-Fi quality"), "wifi_mbps", ((n, f"{n} Mbps") for n in WIFI_MBPS),
+            lambda: main.engine and main.cfg["connection"] == "wifi" and main.start(),
+            tr("Higher looks better, but needs a stronger network."))
+        self._button(tr("Wi-Fi connection"), tr("Set up"), self._then(main.open_wifi))
+        self._button(tr("USB debugging"), tr("How to turn on"), main.usb_help)
+        self._button(tr("Detect the cameras again"), tr("Detect"), self._then(main.detect_again),
+                     tr("Use it if a camera or quality is missing."))
+
+        self._group(tr("ABOUT"))
+        self._button(tr("Shaders folder"), tr("Open"), main.open_folder)
+        self._button(f"{NAME} {VERSION}", tr("Website"), lambda: QDesktopServices.openUrl(QUrl(WEBSITE)),
+                     tr("Free and open source, GPL v3 or later."))
+        paint_title_bar(self)
 
     def _then(self, function):
         """Close the settings before running something that shows its result in the main window."""
@@ -613,13 +570,34 @@ class SettingsDialog(QDialog):
     def _row(self, text, widget, detail=""):
         row, texts = QHBoxLayout(), QVBoxLayout()
         texts.setSpacing(2)
+        texts.addStretch()
         texts.addWidget(QLabel(text))
         if detail:
             texts.addWidget(label(detail, "muted"))
+        texts.addStretch()
         row.addLayout(texts, 1)
         row.addWidget(widget)
         widget.setAccessibleName(text)
         self.d.addLayout(row)
+
+    def _picker(self, text, key, options, apply, detail=""):
+        c = Picker()
+        c.setMinimumWidth(170)
+        for value, name in options:
+            c.addItem(name, value)
+        c.setCurrentIndex(c.findData(self.main.cfg[key]))
+
+        def chosen():
+            if c.currentData() != self.main.cfg[key]:
+                self.main.change(key, c.currentData())
+                apply()
+        c.activated.connect(lambda _: chosen())
+        self._row(text, c, detail)
+        return c
+
+    def _rebuild(self):
+        self.main.build()
+        self.done(self.REOPEN)
 
     def _switch(self, text, key, apply=None):
         s = Switch()
@@ -662,41 +640,66 @@ class MainWindow(QWidget):
         self.resize(1240, 760)
         self.setMinimumSize(1000, 540)
 
-        base = QHBoxLayout(self)
+        base = QVBoxLayout(self)
         base.setContentsMargins(0, 0, 0, 0)
-        base.setSpacing(0)
-        base.addWidget(self._build_sidebar())
-        base.addWidget(self._build_center(), 1)
-        base.addWidget(self._build_panel())
-
+        self.page = None
         self.save_later = QTimer(self, singleShot=True, interval=500)
         self.save_later.timeout.connect(self.save)
         self.clock = QTimer(self, interval=10)
         self.clock.setTimerType(Qt.TimerType.PreciseTimer)
         self.clock.timeout.connect(self.tick)
-        # focus outline only for keyboard (Tab) navigation
-        for b in self.findChildren(QAbstractButton):
-            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setFocus()
         self.watcher = QTimer(self, interval=700)  # notices shaders edited elsewhere
         self.watcher.timeout.connect(self.show_effects)
-        self.sync()
+        self.qt_texts = QTranslator(self)
+        self.build()
         self.keep_on_top(self.cfg["on_top"])
         if self.cfg["start_camera"]:
             self.start()
-        else:
-            self.show_state()
         self.clock.start()
         self.watcher.start()
 
     # ---- layout
 
-    def _icon_button(self, icon_name, tip, on_click=None):
+    def build(self):
+        """Create the widgets with the current theme and language, replacing the previous ones."""
+        i18n.use(self.cfg["language"])
+        theme.use(self.cfg["theme"])
+        app = QApplication.instance()
+        app.removeTranslator(self.qt_texts)  # Qt's own texts, such as the color picker's
+        if self.qt_texts.load(f"qtbase_{self.cfg['language']}",
+                              QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+            app.installTranslator(self.qt_texts)
+        app.setStyleSheet(theme.stylesheet())
+
+        old, self.page = self.page, QWidget()
+        base = QHBoxLayout(self.page)
+        base.setContentsMargins(0, 0, 0, 0)
+        base.setSpacing(0)
+        base.addWidget(self._build_sidebar())
+        base.addWidget(self._build_center(), 1)
+        base.addWidget(self._build_panel())
+        # focus outline only for keyboard (Tab) navigation
+        for b in self.page.findChildren(QAbstractButton):
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.layout().addWidget(self.page)
+        self.page.show()
+        if old:
+            self.layout().removeWidget(old)
+            old.hide()
+            old.deleteLater()
+        self.seen, self._state = -1, None  # draw everything again
+        self.sync()
+        self.show_state()
+        paint_title_bar(self)
+        paint_title_bar(self.clean_window)
+
+    def _icon_button(self, icon_name, tip, on_click=None, color=None):
         b = QToolButton(objectName="iconButton")
         b.setFixedSize(30, 30)
         b.setIconSize(QSize(18, 18))
-        b.setIcon(icon(icon_name, MUTED))
+        b.setIcon(icon(icon_name, color or C.muted))
         b.setToolTip(tip)
         b.setAccessibleName(tip)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -716,7 +719,7 @@ class MainWindow(QWidget):
         for i, name in enumerate([*BUILTIN, *(n for n in self.profiles if n not in BUILTIN)]):
             b = QPushButton(objectName="item")
             b.setCheckable(True)
-            b.setIcon(icon("look" if name in BUILTIN else "profile", MUTED, "#ffffff"))
+            b.setIcon(icon("look" if name in BUILTIN else "profile", C.muted, C.item_selected_text))
             b.setIconSize(QSize(18, 18))
             b.setMinimumHeight(38)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -725,13 +728,14 @@ class MainWindow(QWidget):
             inner = QHBoxLayout(b)
             inner.setContentsMargins(0, 0, 4, 0)
             inner.addStretch()
-            more = self._icon_button("more", f"Options for {name}")
+            more = self._icon_button("more", tr("Options for {name}").format(name=name))
             more.clicked.connect(lambda _=0, n=name, m=more: self.profile_menu(n).popup(
                 m.mapToGlobal(m.rect().bottomLeft())))
             inner.addWidget(more)
             b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             b.customContextMenuRequested.connect(
                 lambda p, n=name, o=b: self.profile_menu(n).popup(o.mapToGlobal(p)))
+            b.more = more
             self.b_profiles[name] = b
             self.items.insertWidget(i if name in BUILTIN else i + 1, b)  # +1: the divider
 
@@ -739,17 +743,17 @@ class MainWindow(QWidget):
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         if name in BUILTIN:
-            menu.addAction("Reset profile", lambda: self.reset_profile(name)).setEnabled(
+            menu.addAction(tr("Reset profile"), lambda: self.reset_profile(name)).setEnabled(
                 name in self.profiles)
         else:
-            menu.addAction("Rename", lambda: self.rename_profile(name))
+            menu.addAction(tr("Rename"), lambda: self.rename_profile(name))
             menu.addSeparator()
-            menu.addAction("Delete", lambda: self.delete_profile(name))
+            menu.addAction(tr("Delete"), lambda: self.delete_profile(name))
         return menu
 
     def _build_sidebar(self):
         w = QFrame(objectName="sidebar")
-        w.setFixedWidth(220)
+        w.setFixedWidth(236)
         outer = QVBoxLayout(w)
         outer.setContentsMargins(0, 0, 0, 0)
         upper = QVBoxLayout()
@@ -757,9 +761,10 @@ class MainWindow(QWidget):
         upper.setSpacing(3)
         top = QHBoxLayout()
         top.setContentsMargins(8, 0, 2, 4)
-        top.addWidget(label("PROFILES", "section"))
+        top.addWidget(label(tr("PROFILES"), "section"))
         top.addStretch()
-        top.addWidget(self._icon_button("add", "Save the current settings as a new profile", self.new_profile))
+        top.addWidget(self._icon_button(
+            "add", tr("Save the current settings as a new profile"), self.new_profile))
         upper.addLayout(top)
 
         scroll_area = QScrollArea()
@@ -785,8 +790,8 @@ class MainWindow(QWidget):
 
         footer = QFrame(objectName="footer")
         r = QHBoxLayout(footer)
-        r.setContentsMargins(16, 10, 8, 10)
-        r.setSpacing(8)
+        r.setContentsMargins(14, 10, 6, 10)
+        r.setSpacing(6)
         self.dot = QLabel()
         self.dot.setFixedSize(10, 10)
         texts = QVBoxLayout()
@@ -799,12 +804,13 @@ class MainWindow(QWidget):
         r.addWidget(self.dot)
         r.addLayout(texts, 1)
         version = QPushButton(f"v{VERSION}", objectName="version")
-        version.setToolTip(f"Open the web page of {NAME}")
+        version.setToolTip(tr("Open the web page of {name}").format(name=NAME))
         version.setCursor(Qt.CursorShape.PointingHandCursor)
         version.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(WEBSITE)))
         r.addWidget(version)
         self.b_version = version
-        self.b_settings = self._icon_button("settings", "Settings", self.open_settings)
+        self.b_settings = self._icon_button("settings", tr("Settings"),
+                                             lambda: QTimer.singleShot(0, self.open_settings))
         r.addWidget(self.b_settings)
         outer.addWidget(footer)
         return w
@@ -813,7 +819,7 @@ class MainWindow(QWidget):
         b = QToolButton(objectName="round")
         b.setFixedSize(48, 48)
         b.setIconSize(QSize(20, 20))
-        b.setIcon(icon(icon_name, TEXT, BACKGROUND))
+        b.setIcon(icon(icon_name, C.round_icon, C.round_selected_icon, C.disabled))
         b.setCheckable(checkable)
         b.setToolTip(tip)
         b.setAccessibleName(tip)
@@ -822,23 +828,26 @@ class MainWindow(QWidget):
         return b
 
     def _build_center(self):
-        w = QFrame(objectName="center")
+        w = Center(objectName="center")
         c = QVBoxLayout(w)
         c.setContentsMargins(16, 16, 16, 16)
         c.setSpacing(12)
-        top = QHBoxLayout()
+        margin = 8 if C.cards else 0
+        top_strip = QFrame(objectName="strip")
+        top = QHBoxLayout(top_strip)
+        top.setContentsMargins(margin, margin, margin, margin)
         self.c_camera = Picker()
-        self.c_camera.setAccessibleName("Camera")
+        self.c_camera.setAccessibleName(tr("Camera"))
         self.c_camera.setFixedWidth(230)
-        self.c_camera.setPlaceholderText("Connect the phone")
+        self.c_camera.setPlaceholderText(tr("Connect the phone"))
         self.c_camera.setIconSize(QSize(18, 18))
         self.c_camera.activated.connect(lambda _: self.switch_camera(self.c_camera.currentData()))
         top.addWidget(self.c_camera)
         top.addStretch()
-        self.connection_group = QButtonGroup(self)
+        self.connection_group = QButtonGroup(self.page)
         self.b_connection = {}
-        for kind, text, tip in (("usb", "USB", "USB cable: best quality and lowest delay"),
-                                  ("wifi", "Wi-Fi", "No cable, with slightly lower quality")):
+        for kind, text, tip in (("usb", "USB", tr("USB cable: best quality and lowest delay")),
+                                  ("wifi", "Wi-Fi", tr("No cable, with slightly lower quality"))):
             b = QPushButton(text, objectName="segment")
             b.setCheckable(True)
             b.setFixedWidth(68)
@@ -848,8 +857,9 @@ class MainWindow(QWidget):
             self.connection_group.addButton(b)
             self.b_connection[kind] = b
             top.addWidget(b)
-        top.addWidget(self._icon_button("help", "How to turn on USB debugging", self.usb_help))
-        c.addLayout(top)
+        top.addWidget(self._icon_button(
+            "help", tr("How to turn on USB debugging"), self.usb_help, C.card_muted))
+        c.addWidget(top_strip)
 
         self.video = Video(radius=10)
         self.video.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
@@ -858,13 +868,13 @@ class MainWindow(QWidget):
         notice = QVBoxLayout(self.video)
         notice.setSpacing(6)
         notice.addStretch()
-        self.l_notice = label("", "title")
-        self.l_help = label("", "muted")
+        self.l_notice = label("", "videoTitle")
+        self.l_help = label("", "videoMuted")
         for l in (self.l_notice, self.l_help):
             l.setAlignment(Qt.AlignmentFlag.AlignCenter)
             l.setWordWrap(True)
             notice.addWidget(l)
-        self.b_retry = QPushButton("Try again", objectName="primary")
+        self.b_retry = QPushButton(tr("Try again"), objectName="primary")
         self.b_retry.setCursor(Qt.CursorShape.PointingHandCursor)
         self.b_retry.clicked.connect(self.start)
         self.b_help = QPushButton(objectName="secondary")
@@ -876,16 +886,20 @@ class MainWindow(QWidget):
         notice.addWidget(self.b_help, 0, Qt.AlignmentFlag.AlignCenter)
         notice.addStretch()
 
+        strip = QFrame(objectName="strip")
+        controls = QVBoxLayout(strip)
+        controls.setContentsMargins(margin, margin, margin, margin)
+        controls.setSpacing(12)
         zoom = QHBoxLayout()
         zoom.setSpacing(8)
         zoom.addStretch(1)
         self.s_zoom = Slider(0, devices.ZOOM_MAX, 3)
-        self.s_zoom.setAccessibleName("Zoom")
-        self.s_zoom.setToolTip("Camera zoom. Double-click to go back to 1×")
+        self.s_zoom.setAccessibleName(tr("Zoom"))
+        self.s_zoom.setToolTip(tr("Camera zoom. Double-click to go back to 1×"))
         self.s_zoom.setMinimumWidth(260)
         self.s_zoom.valueChanged.connect(lambda v: self.change("zoom", v))
-        for name, tip, step in (("zoom_out", "Zoom out", -1), ("zoom_in", "Zoom in", 1)):
-            b = self._icon_button(name, tip)
+        for name, tip, step in (("zoom_out", tr("Zoom out"), -1), ("zoom_in", tr("Zoom in"), 1)):
+            b = self._icon_button(name, tip, color=C.card_muted)
             b.setAutoRepeat(True)
             b.clicked.connect(lambda _=0, p=step: self.s_zoom.setValue(self.s_zoom.value() + p))
             zoom.addWidget(b)
@@ -895,31 +909,34 @@ class MainWindow(QWidget):
         self.l_zoom.setFixedWidth(34)
         zoom.addWidget(self.l_zoom)
         zoom.addStretch(1)
-        c.addLayout(zoom)
+        controls.addLayout(zoom)
 
         bar = QHBoxLayout()
         bar.setSpacing(12)
         bar.addStretch()
-        self.b_mirror = self._round_button("mirror", "Mirror image",
+        self.b_mirror = self._round_button("mirror", tr("Mirror image"),
                                         lambda v: self.change("mirror", v), True)
-        self.b_rotate = self._round_button("rotation", "Rotate 90°", self.rotate)
-        self.b_torch = self._round_button("torch", "Flashlight",
+        self.b_rotate = self._round_button("rotation", tr("Rotate 90°"), self.rotate)
+        self.b_torch = self._round_button("torch", tr("Flashlight"),
                                         lambda v: self.change("torch", v), True)
-        self.b_window = self._round_button("window", "Open a clean window for OBS", self.open_clean_window)
-        self.b_power = self._round_button("power", "Turn camera off", self.toggle_camera)
+        self.b_window = self._round_button("window", tr("Open a clean window for OBS"), self.open_clean_window)
+        self.b_power = self._round_button("power", tr("Turn camera off"), self.toggle_camera)
         self.b_power.setObjectName("powerButton")
+        self.b_power.setIcon(icon("power", "#ffffff"))
         for b in (self.b_mirror, self.b_rotate, self.b_torch, self.b_window, self.b_power):
             bar.addWidget(b)
         bar.addStretch()
-        c.addLayout(bar)
+        controls.addLayout(bar)
+        c.addWidget(strip)
         return w
 
     def _section(self, title, action=None):
         """Collapsible section of the right panel; remembers whether it was closed."""
-        s = self.sections[title] = Section(title, lambda: self.toggle_section(title), action)
-        row = QFrame(objectName="divider")
-        row.setFixedHeight(1)
-        self.panel.addWidget(row)
+        s = self.sections[title] = Section(tr(title), lambda: self.toggle_section(title), action)
+        if not C.cards:
+            row = QFrame(objectName="divider")
+            row.setFixedHeight(1)
+            self.panel.addWidget(row)
         self.panel.addWidget(s)
         return s.inner
 
@@ -931,11 +948,11 @@ class MainWindow(QWidget):
         top = QHBoxLayout()
         top.setSpacing(10)
         drawing = QLabel()
-        drawing.setPixmap(pixmap_svg("camera", "#ffffff", 22))
+        drawing.setPixmap(pixmap_svg("camera", C.card_strong, 22))
         top.addWidget(drawing)
-        top.addWidget(label("Virtual camera", "title"), 1)
+        top.addWidget(label(tr("Virtual camera"), "title"), 1)
         self.i_webcam = Switch()
-        self.i_webcam.setAccessibleName("Virtual camera")
+        self.i_webcam.setAccessibleName(tr("Virtual camera"))
         self.i_webcam.clicked.connect(self.toggle_webcam)
         top.addWidget(self.i_webcam)
         c.addLayout(top)
@@ -958,17 +975,17 @@ class MainWindow(QWidget):
         a.addWidget(self._virtual_card())
 
         v = self._section("VIDEO")
-        v.addWidget(QLabel("Quality"))
+        v.addWidget(QLabel(tr("Quality")))
         self.c_quality = Picker()
-        self.c_quality.setAccessibleName("Quality")
+        self.c_quality.setAccessibleName(tr("Quality"))
         self.c_quality.activated.connect(
             lambda _: self.change("quality", self.c_quality.currentText(), True))
         v.addWidget(self.c_quality)
         v.addSpacing(8)
-        v.addWidget(QLabel("Frames per second"))
+        v.addWidget(QLabel(tr("Frames per second")))
         row = QHBoxLayout()
         row.setSpacing(6)
-        self.fps_group = QButtonGroup(self)
+        self.fps_group = QButtonGroup(self.page)
         self.b_fps = {}
         for f in devices.FPS:
             b = QPushButton(f, objectName="segment")
@@ -984,13 +1001,14 @@ class MainWindow(QWidget):
         v.setSpacing(16)
         self.bars, self.values = {}, {}
         for name, (text, minimum, maximum) in ADJUSTMENTS.items():
+            text = tr(text)
             s = self.bars[name] = Slider(round(minimum * 100), round(maximum * 100))
             s.setAccessibleName(text)
             s.valueChanged.connect(lambda v, n=name: self.change(n, v / 100))
             self.values[name] = label("", "value")
             v.addLayout(self._control_row(QLabel(text), self.values[name], s))
 
-        self.b_effect = self._icon_button("add", "Add effect")
+        self.b_effect = self._icon_button("add", tr("Add effect"), color=C.card_muted)
         self.b_effect.clicked.connect(lambda: self.effects_menu().popup(
             self.b_effect.mapToGlobal(self.b_effect.rect().bottomLeft())))
         v = self._section("EFFECTS", self.b_effect)
@@ -1005,14 +1023,14 @@ class MainWindow(QWidget):
         v = self._section("BORDER")
         v.setSpacing(14)
         self.c_border = Picker()
-        self.c_border.setAccessibleName("Border type")
+        self.c_border.setAccessibleName(tr("Border type"))
         for kind, text in border.TYPES.items():
-            self.c_border.addItem(text, kind)
+            self.c_border.addItem(tr(text), kind)
         self.c_border.activated.connect(lambda _: self.change("border", self.c_border.currentData()))
         v.addWidget(self.c_border)
         self.border_rows, self.border_bars, self.border_colors = {}, {}, {}
-        for name, text, maximum in (("border_radius", "Roundness", 100),
-                                    ("border_thickness", "Thickness", round(border.MAX_THICKNESS))):
+        for name, text, maximum in (("border_radius", tr("Roundness"), 100),
+                                    ("border_thickness", tr("Thickness"), round(border.MAX_THICKNESS))):
             scale = 100 if name == "border_radius" else 1
             bar = Slider(0, maximum, default=round(border.DEFAULTS[name] * scale))
             bar.setAccessibleName(text)
@@ -1023,7 +1041,7 @@ class MainWindow(QWidget):
             w.setLayout(self._control_row(QLabel(text), number, bar))
             w.layout().setContentsMargins(0, 0, 0, 0)
             v.addWidget(w)
-        for name, text in (("border_color", "Border color"), ("border_background", "Background color")):
+        for name, text in (("border_color", tr("Border color")), ("border_background", tr("Background color"))):
             b = self.border_colors[name] = ColorButton(text)
             b.changed.connect(lambda c, k=name: self.change(k, c))
             self.border_rows[name] = w = QWidget()
@@ -1032,8 +1050,8 @@ class MainWindow(QWidget):
             row.addWidget(QLabel(text), 1)
             row.addWidget(b)
             v.addWidget(w)
-        self.l_border = label("For a transparent background in OBS, pick a strong green and use the "
-                              "Chroma Key filter.", "muted")
+        self.l_border = label(tr("For a transparent background in OBS, pick a strong green and use the "
+                                 "Chroma Key filter."), "muted")
         self.l_border.setWordWrap(True)
         v.addWidget(self.l_border)
         a.addStretch()
@@ -1064,7 +1082,7 @@ class MainWindow(QWidget):
         cam = self.device.camera(c["camera"]) if self.device else None
         self.c_camera.clear()
         for other in self.device.cameras if cam else ():
-            self.c_camera.addItem(icon("camera", TEXT), other.name, other.id)
+            self.c_camera.addItem(icon("camera", C.field_text), tr(other.name), other.id)
         self.c_camera.setCurrentIndex(self.c_camera.findData(c["camera"]))
         self.c_camera.setEnabled(bool(cam))
         self.c_camera.setToolTip(self.device.model if cam else "")
@@ -1081,7 +1099,7 @@ class MainWindow(QWidget):
         has_torch = bool(cam and cam.torch)
         self.b_torch.setEnabled(has_torch)
         self.b_torch.setChecked(has_torch and c["torch"])
-        self.b_torch.setToolTip("Flashlight" if has_torch else "This camera has no flashlight")
+        self.b_torch.setToolTip(tr("Flashlight") if has_torch else tr("This camera has no flashlight"))
         self.i_webcam.setChecked(c["webcam"])
         self.s_zoom.blockSignals(True)
         if cam:
@@ -1100,6 +1118,7 @@ class MainWindow(QWidget):
         for name, b in self.b_profiles.items():
             b.setChecked(name == c["profile"])
             b.setText(f"  {name}")
+            b.more.setIcon(icon("more", C.item_selected_text if b.isChecked() else C.muted))
 
     def change(self, name, value, restart=False):
         self.change_many({name: value}, restart)
@@ -1142,14 +1161,15 @@ class MainWindow(QWidget):
     # ---- app settings
 
     def open_settings(self):
-        SettingsDialog(self).exec()
+        while SettingsDialog(self).exec() == SettingsDialog.REOPEN:
+            pass
 
     def keep_on_top(self, on):
         visible = self.isVisible()
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, on)
         if visible:  # changing the flag hides the window
             self.show()
-        dark_title_bar(self)
+        paint_title_bar(self)
 
     def detect_again(self):
         """Forget what each phone supports and query it again."""
@@ -1192,10 +1212,10 @@ class MainWindow(QWidget):
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         for shader in effects.list_all():
-            menu.addAction(shader.name, lambda s=shader: self.change(
+            menu.addAction(tr(shader.name), lambda s=shader: self.change(
                 "effects", [*self.cfg["effects"], effects.new(s)]))
         menu.addSeparator()
-        menu.addAction("Open shaders folder", self.open_folder)
+        menu.addAction(tr("Open shaders folder"), self.open_folder)
         return menu
 
     def open_folder(self):
@@ -1217,13 +1237,13 @@ class MainWindow(QWidget):
         shader = effects.read(items[i]["file"])
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        menu.addAction("Move up", lambda: self.move_effect(i, i - 1)).setEnabled(i > 0)
-        menu.addAction("Move down", lambda: self.move_effect(i, i + 1)).setEnabled(i < len(items) - 1)
+        menu.addAction(tr("Move up"), lambda: self.move_effect(i, i - 1)).setEnabled(i > 0)
+        menu.addAction(tr("Move down"), lambda: self.move_effect(i, i + 1)).setEnabled(i < len(items) - 1)
         if shader:
-            menu.addAction("Restore defaults", lambda: self.change_effect(
+            menu.addAction(tr("Restore defaults"), lambda: self.change_effect(
                 i, values=effects.new(shader)["values"]))
         menu.addSeparator()
-        menu.addAction("Remove", lambda: self.change(
+        menu.addAction(tr("Remove"), lambda: self.change(
             "effects", [e for n, e in enumerate(self.cfg["effects"]) if n != i]))
         return menu
 
@@ -1261,7 +1281,7 @@ class MainWindow(QWidget):
             switch.setChecked(e["enabled"])
             is_open = "effect:" + e["file"] not in self.cfg["collapsed"]
             body.setVisible(is_open and bool(bars))
-            fold.setIcon(icon("opened" if is_open else "closed", MUTED))
+            fold.setIcon(icon("opened" if is_open else "closed", C.card_muted))
             for control, bar, number in bars:
                 v = effects.value(e, control)
                 if control.color:
@@ -1279,18 +1299,18 @@ class MainWindow(QWidget):
         c.setContentsMargins(10, 8, 8, 10)
         c.setSpacing(6)
         top = QHBoxLayout()
-        name = QPushButton(shader.name if shader else effect["file"], objectName="effectFold")
+        name = QPushButton(tr(shader.name) if shader else effect["file"], objectName="effectFold")
         name.setIconSize(QSize(16, 16))
         name.setMinimumWidth(40)
-        name.setToolTip("Show or hide the controls")
+        name.setToolTip(tr("Show or hide the controls"))
         name.setCursor(Qt.CursorShape.PointingHandCursor)
         name.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         name.clicked.connect(lambda: self.toggle_section("effect:" + effect["file"]))
         switch = Switch()
         switch.setFocusPolicy(Qt.FocusPolicy.TabFocus)
-        switch.setAccessibleName(f"Enable {name.text()}")
+        switch.setAccessibleName(tr("Enable {name}").format(name=name.text()))
         switch.clicked.connect(lambda v: self.change_effect(i, enabled=v))
-        more = self._icon_button("more", f"Options for {name.text()}")
+        more = self._icon_button("more", tr("Options for {name}").format(name=name.text()), color=C.card_muted)
         more.clicked.connect(lambda: self.effect_menu(i).popup(more.mapToGlobal(more.rect().bottomLeft())))
         top.addWidget(name, 1)
         top.addWidget(switch)
@@ -1307,11 +1327,11 @@ class MainWindow(QWidget):
         bars = []
         for control in shader.controls if shader else ():
             if control.color:
-                b = ColorButton(f"{name.text()}: {control.label}")
+                b = ColorButton(f"{name.text()}: {tr(control.label)}")
                 b.changed.connect(lambda v, k=control: self.change_effect(i, values={
                     **self.cfg["effects"][i]["values"], k.name: v}))
                 row = QHBoxLayout()
-                row.addWidget(label(control.label, "muted"), 1)
+                row.addWidget(label(tr(control.label), "muted"), 1)
                 row.addWidget(b)
                 inner.addLayout(row)
                 bars.append((control, b, None))
@@ -1319,10 +1339,10 @@ class MainWindow(QWidget):
             number = label("", "value")
             span = control.maximum - control.minimum
             bar = Slider(0, 100, default=round((control.default - control.minimum) / span * 100))
-            bar.setAccessibleName(f"{name.text()}: {control.label}")
+            bar.setAccessibleName(f"{name.text()}: {tr(control.label)}")
             bar.valueChanged.connect(lambda v, k=control, f=span: self.change_effect(i, values={
                 **self.cfg["effects"][i]["values"], k.name: round(k.minimum + v / 100 * f, 4)}))
-            inner.addLayout(self._control_row(label(control.label, "muted"), number, bar))
+            inner.addLayout(self._control_row(label(tr(control.label), "muted"), number, bar))
             bars.append((control, bar, number))
         c.addWidget(body)
         return card, name, body, switch, bars, error
@@ -1330,7 +1350,7 @@ class MainWindow(QWidget):
     def show_effect_errors(self):
         errors = self.output.errors
         general = errors.get("", "")
-        self.l_effects.setText(general or ("" if self.cfg["effects"] else "Click + to add one."))
+        self.l_effects.setText(general or ("" if self.cfg["effects"] else tr("Click + to add one.")))
         self.l_effects.setVisible(bool(self.l_effects.text()))
         for e, (*_, error) in zip(self.cfg["effects"], self.cards):
             text = errors.get(e["file"], "") if e["enabled"] else ""
@@ -1359,9 +1379,9 @@ class MainWindow(QWidget):
         self.change_many(values, reopens)
 
     def reset_profile(self, name):
-        if Dialog(self, f"Reset “{name}”?", "Reset",
-                   "The colors go back to the original, and this profile's zoom, rotation, border and effects "
-                   "are removed.").exec():
+        if Dialog(self, tr("Reset “{name}”?").format(name=name), tr("Reset"),
+                   tr("The colors go back to the original, and this profile's zoom, rotation, border and "
+                      "effects are removed.")).exec():
             if self.write_profiles({n: v for n, v in self.profiles.items() if n != name}, self.cfg["profile"]) \
                     and self.cfg["profile"] == name:
                 self.apply_profile(name)
@@ -1369,13 +1389,13 @@ class MainWindow(QWidget):
     def name_error(self, name, current=None):
         used = {n.casefold() for n in (*BUILTIN, *self.profiles) if n != current}
         if not name:
-            return "Type a name."
-        return "A profile with this name already exists." if name.casefold() in used else ""
+            return tr("Type a name.")
+        return tr("A profile with this name already exists.") if name.casefold() in used else ""
 
     def new_profile(self):
-        d = Dialog(self, "New profile", "Create",
-                    "It starts with the current image. After that, everything you change is saved "
-                    "to it automatically.",
+        d = Dialog(self, tr("New profile"), tr("Create"),
+                    tr("It starts with the current image. After that, everything you change is saved "
+                       "to it automatically."),
                     validate=self.name_error)
         if d.exec():
             self.create_profile(d.name())
@@ -1384,15 +1404,15 @@ class MainWindow(QWidget):
         self.write_profiles({**self.profiles, name: {k: self.cfg[k] for k in PROFILE_KEYS}}, name)
 
     def rename_profile(self, name):
-        d = Dialog(self, "Rename profile", "Save", value=name,
+        d = Dialog(self, tr("Rename profile"), tr("Save"), value=name,
                     validate=lambda n: self.name_error(n, name))
         if d.exec():
             new_profiles = {d.name() if n == name else n: v for n, v in self.profiles.items()}
             self.write_profiles(new_profiles, d.name() if self.cfg["profile"] == name else self.cfg["profile"])
 
     def delete_profile(self, name):
-        if Dialog(self, f"Delete “{name}”?", "Delete",
-                   "The profile will be deleted." + (" The app goes back to Live."
+        if Dialog(self, tr("Delete “{name}”?").format(name=name), tr("Delete"),
+                   tr("The profile will be deleted.") + (tr(" The app goes back to Live.")
                                                if self.cfg["profile"] == name else "")).exec():
             new_profiles = {n: v for n, v in self.profiles.items() if n != name}
             was_active = self.cfg["profile"] == name
@@ -1403,7 +1423,7 @@ class MainWindow(QWidget):
         try:
             write_json(PROFILES, new_profiles)
         except OSError as e:
-            QMessageBox.warning(self, NAME, f"Could not save the profiles: {e}")
+            QMessageBox.warning(self, NAME, tr("Could not save the profiles: {error}").format(error=e))
             return False
         self.profiles, self.profiles_changed = new_profiles, False
         self.cfg["profile"] = active
@@ -1422,7 +1442,7 @@ class MainWindow(QWidget):
                 write_json(PROFILES, self.profiles)
                 self.profiles_changed = False
         except OSError:
-            self.l_detail.setText("Could not save the settings")
+            self.l_detail.setText(tr("Could not save the settings"))
 
     # ---- camera
 
@@ -1474,44 +1494,45 @@ class MainWindow(QWidget):
         notice = help_text = detail = extra = ""
         by_usb = self.cfg["connection"] == "usb"
         if not m:
-            color, state, notice = "#80848e", "Off", "Camera is off"
-            help_text = "Use the green button to turn it on."
+            color, state, notice = C.idle, tr("Off"), tr("Camera is off")
+            help_text = tr("Use the green button to turn it on.")
         elif m.error:
             self.on_air = None
             self.webcam.pause()
-            color, state, help_text = RED, "No image", m.error
-            notice = {"usb": "Connect the phone with the USB cable", "authorize": "Authorize this computer",
-                     "wifi": "Phone not found on Wi-Fi"}.get(m.error_kind, "Could not open the camera")
+            color, state, help_text = C.red, tr("No image"), m.error
+            notice = {"usb": tr("Connect the phone with the USB cable"),
+                     "authorize": tr("Authorize this computer"),
+                     "wifi": tr("Phone not found on Wi-Fi")}.get(m.error_kind, tr("Could not open the camera"))
             if m.error_kind == "usb":
-                help_text = "To use the cable, USB debugging must be turned on in the phone."
-                extra = "How to turn on USB debugging"
+                help_text = tr("To use the cable, USB debugging must be turned on in the phone.")
+                extra = tr("How to turn on USB debugging")
             elif m.error_kind == "wifi":
-                help_text += " If it was restarted, set it up again over the cable."
-                extra = "Set up Wi-Fi"
+                help_text += tr(" If it was restarted, set it up again over the cable.")
+                extra = tr("Set up Wi-Fi")
         elif m.number == 0 and self.on_air:
-            color, state, detail = YELLOW, "Switching...", "The image will be right back"
+            color, state, detail = C.yellow, tr("Switching..."), tr("The image will be right back")
         elif m.number == 0:
-            color, state, notice = YELLOW, "Connecting", "Connecting to the phone..."
-            help_text = "USB debugging must be turned on in the phone." if by_usb else self.cfg["wifi"]
+            color, state, notice = C.yellow, tr("Connecting"), tr("Connecting to the phone...")
+            help_text = tr("USB debugging must be turned on in the phone.") if by_usb else self.cfg["wifi"]
         else:
-            color, state = GREEN, "Live"
-            detail = f"{m.output[0]}×{m.output[1]}" + (f"  •  {m.fps} fps" if m.fps else "")
+            color, state = C.green, tr("On air")
+            detail = f"{m.output[0]}×{m.output[1]}" + (f" • {m.fps} fps" if m.fps else "")
         on_air = self.webcam.state == "active"
         if not self.cfg["webcam"]:
-            webcam = "Off. Turn it on to use the image in Discord, Zoom, OBS, etc."
+            webcam = tr("Off. Turn it on to use the image in Discord, Zoom, OBS, etc.")
         elif self.webcam.state == "busy":
-            webcam = "Busy. Stop the virtual camera in OBS."
+            webcam = tr("Busy. Stop the virtual camera in OBS.")
         elif self.webcam.state == "missing":
-            webcam = "OBS webcam not found. Install OBS Studio."
+            webcam = tr("OBS webcam not found. Install OBS Studio.")
         elif self.webcam.state == "failed":
-            webcam = "Windows blocked the virtual camera. Trying again..."
+            webcam = tr("Windows blocked the virtual camera. Trying again...")
         elif on_air:
-            webcam = "On air. In other apps, choose <b>OBS Virtual Camera</b>."
+            webcam = tr("On air. In other apps, choose <b>OBS Virtual Camera</b>.")
         else:
-            webcam = "Starts as soon as the phone's image arrives."
+            webcam = tr("Starts as soon as the phone's image arrives.")
 
         current = (color, state, detail, notice, help_text, extra, webcam, on_air)
-        if current == getattr(self, "_state", None):
+        if current == self._state:
             return
         self._state = current
         self.dot.setStyleSheet(f"background: {color}; border-radius: 5px;")
@@ -1533,7 +1554,7 @@ class MainWindow(QWidget):
             self.clean_window.display(None)
         turn_on = not m or bool(m.error)
         self.b_power.setProperty("off", turn_on)
-        self.b_power.setToolTip("Turn camera on" if turn_on else "Turn camera off")
+        self.b_power.setToolTip(tr("Turn camera on") if turn_on else tr("Turn camera off"))
         self.b_power.style().polish(self.b_power)
 
     def closeEvent(self, e):
@@ -1556,11 +1577,8 @@ def main():
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(NAME)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
-    app.setStyleSheet(STYLE)
     app.setWindowIcon(app_icon())
     window = MainWindow()
-    dark_title_bar(window)
-    dark_title_bar(window.clean_window)
     window.show()
     sys.exit(app.exec())
 
