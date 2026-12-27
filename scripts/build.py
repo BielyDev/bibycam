@@ -71,6 +71,7 @@ def main():
         "--distpath", str(dist), "--workpath", str(ROOT / "build"), "--specpath", str(ROOT / "build"),
         "--hidden-import", "glcontext", "--exclude-module", "tkinter",
         *(part for name in DATA for part in ("--add-data", f"{ROOT / name};{name}"))])
+    shutil.rmtree(ROOT / "build", ignore_errors=True)  # it has an unfinished .exe that does not open
     folder = dist / NAME
     for unused in folder.glob("_internal/cv2/opencv_videoio_ffmpeg*.dll"):  # videos are handled by PyAV
         unused.unlink()
