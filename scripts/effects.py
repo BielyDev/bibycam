@@ -21,6 +21,7 @@ import numpy as np
 import paths
 from border import rgb, valid_color
 from face import FaceTracker, flat_mesh, mask_size
+from hair import HairTracker
 from i18n import tr
 
 FOLDER = paths.APP / "shaders"
@@ -62,6 +63,7 @@ uniform sampler2D iChannel0;  // image
 uniform sampler2D iPrevious;  // this effect's result on the previous frame
 uniform sampler2D iFace;  // face areas: skin, lips, inside of the mouth, eyes
 uniform sampler2D iFaceMap;  // x, y on the face opened flat; z is 1 on the face
+uniform sampler2D iHair;  // the hair, in .r
 uniform float iFacePresence;  // 0 without a face, 1 with one, in between while it fades
 uniform float iFaceWidth;  // in pixels
 uniform vec3 iFaceCenter;  // x, y, tilt in radians
@@ -220,6 +222,7 @@ class Renderer:
         self.frame_count = 0
         self.check_at = 0.0
         self.face = FaceTracker()
+        self.hair = HairTracker()
         self.face_lock = threading.Lock()
 
     def prepare(self):
@@ -235,7 +238,7 @@ class Renderer:
 
     def _uses_face(self, file):
         prog = self.programs.get(file, (None, None))[1]
-        return bool(prog) and any(name in prog for name in ("iFace", "iFaceMap", *NO_FACE))
+        return bool(prog) and any(name in prog for name in ("iFace", "iFaceMap", "iHair", *NO_FACE))
 
     def find_face(self, img, items):
         """(mask, shader values) for apply(). May run in another thread, ahead of the frame being drawn."""
@@ -243,7 +246,12 @@ class Renderer:
         if not files:
             return None, {}
         with self.face_lock:
-            return self.face.find(img, draw=any("iFace" in self.programs[f][1] for f in files))
+            mask, values = self.face.find(img, draw=any("iFace" in self.programs[f][1] for f in files))
+            if values and any("iHair" in self.programs[f][1] for f in files):
+                hair = self.hair.find(img, self.face.points, mask_size(img.shape[1], img.shape[0]))
+                if hair is not None:
+                    values["hair"] = cv2.convertScaleAbs(hair, alpha=values["iFacePresence"])
+            return mask, values
 
     def apply(self, img, items, face=None):
         """Apply the effects. Without the result of find_face(), look for the face here."""
@@ -277,6 +285,8 @@ class Renderer:
         self.face_texture.repeat_x = self.face_texture.repeat_y = False
         self.face_texture.write(bytes(self.face_texture.width * self.face_texture.height * 4))
         self.face_drawn = False
+        self.hair_texture = self.ctx.texture(self.face_texture.size, 1, alignment=1)
+        self.hair_texture.repeat_x = self.hair_texture.repeat_y = False
         self.face_map = None  # only created if an effect uses it
         self.swap = [self._texture(), self._texture()]
         self.final = self._texture("f1")
@@ -289,6 +299,7 @@ class Renderer:
                 t.release()
             self.input_texture.release()
             self.face_texture.release()
+            self.hair_texture.release()
             if self.face_map:
                 for part in self.face_map:
                     part.release()
@@ -367,7 +378,7 @@ class Renderer:
             self.check_at = now + 0.5
         default = {"iResolution": (width, height, 1.0), "iTime": now - self.started,
                   "iTimeDelta": now - self.before, "iFrame": self.frame_count,
-                  "iChannel0": 0, "iPrevious": 1, "iFace": 2, "iFaceMap": 3, **NO_FACE}
+                  "iChannel0": 0, "iPrevious": 1, "iFace": 2, "iFaceMap": 3, "iHair": 4, **NO_FACE}
         self.before = now
         self.frame_count += 1
 
@@ -380,8 +391,13 @@ class Renderer:
             default.update(face[1])
             if any("iFaceMap" in self.programs[file][1] for file in face_files):
                 self._draw_map(default.get("mesh"))
-            if self.face.error:
-                message = tr("Face detection is not available: {error}").format(error=self.face.error)[:200]
+            if any("iHair" in self.programs[file][1] for file in face_files):
+                hair = default.get("hair")
+                size = self.hair_texture.width * self.hair_texture.height
+                self.hair_texture.write(bytes(size) if hair is None else np.ascontiguousarray(hair[::-1]))
+                self.hair_texture.use(4)
+            if error := self.face.error or self.hair.error:
+                message = tr("Face detection is not available: {error}").format(error=error)[:200]
                 self.errors = {**self.errors, **dict.fromkeys(face_files, message)}
 
         self.input_texture.write(img)
@@ -430,6 +446,7 @@ class Renderer:
     def close(self):
         with self.face_lock:
             self.face.close()
+            self.hair.close()
         if self.ctx:
             try:
                 self._release_textures()

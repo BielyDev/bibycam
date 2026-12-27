@@ -79,6 +79,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 - `iChannel0` is the camera image, with the previous effects in the list already applied.
 - `iPrevious` is this effect's result on the previous frame.
 - `iFace` has the areas of the face: skin in `.r`, lips in `.g`, inside of the mouth in `.b` and eyes in `.a`, from 0 to 1. The face is only looked for when an active effect uses these values, and everything runs on your computer.
+- `iHair` has the hair of the person whose face was found, in `.r`, from 0 to 1.
 - For effects that follow the face, with positions in pixels like `fragCoord`: `iFacePresence` (0 without a face, 1 with one), `iFaceWidth`, `iFaceCenter` (x, y, tilt), `iEyes` (x, y of each eye) and `iMouth` (x, y, width, opening). `iFaceMap` sticks a drawing to the skin, even when the head turns: in `texelFetch(iFaceMap, ivec2(fragCoord), 0)`, `.xy` is the position on the face opened flat (0 to 1, with the nose near 0.5, 0.45) and `.z` is 1 on the face. They refer to the camera image, so effects that move the image, such as Caricature and Mirror, work best at the end of the list.
 - `iResolution`, `iTime`, `iTimeDelta`, `iFrame` and `iMouse` (always zero) are also available.
 - The image updates when you save the file. If there is an error, it appears in the panel and the last good version keeps running.
@@ -117,7 +118,7 @@ The zip is created in the `dist` folder.
 - `scripts/`: the code
 - `shaders/`: the effects
 - `languages/`: the translations
-- `models/`: the face model
+- `models/`: the face and hair models
 - `images/`: the icon
 
 In `scripts/`:
@@ -127,6 +128,7 @@ In `scripts/`:
 - `device.py`: detection of each phone's cameras
 - `effects.py`: reads and runs the shaders
 - `face.py`: finds the face for the face effects, with the model in `models/`
+- `hair.py`: finds the hair for the hair effects
 - `border.py`: image shape and frame
 - `obs_webcam.py`: sends images to the OBS Virtual Camera
 - `recorder.py`: photos and video recording
