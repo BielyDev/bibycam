@@ -28,7 +28,7 @@ BROWS = ((70, 63, 105, 66, 107, 55, 65, 52, 53, 46),
 
 
 def draw_mask(points, size):
-    """RGBA mask (skin, lips, inside of the mouth, eyes) from points in pixels, and the face width."""
+    """RGBA mask (skin, lips, inside of the mouth, eyes) from points in pixels."""
     width, height = size
     mask = np.zeros((height, width, 4), np.uint8)
     face_width = float(np.linalg.norm(points[454] - points[234]))
@@ -37,7 +37,7 @@ def draw_mask(points, size):
     right, bottom = np.ceil(points.max(0) + margin).astype(int)
     left, top, right, bottom = max(left, 0), max(top, 0), min(right, width), min(bottom, height)
     if right - left < 8 or bottom - top < 8:
-        return mask, 0.0
+        return mask
     points = points - (left, top)
 
     def area(*outlines, grow=0.0, soft=0.0):
@@ -57,7 +57,7 @@ def draw_mask(points, size):
     keep = cv2.max(area(*EYES, *BROWS, grow=0.025, soft=0.02), area(LIPS, grow=0.01, soft=0.015))
     skin = cv2.subtract(area(OVAL, soft=0.035), keep)
     mask[top:bottom, left:right] = cv2.merge([skin, lips, mouth, eyes])
-    return mask, face_width
+    return mask
 
 
 def _anchors():
@@ -97,26 +97,45 @@ class FaceTracker:
         except Exception as e:
             self.error = str(e) or type(e).__name__
 
-    def mask(self, img):
-        """(RGBA mask, face width in pixels of the image), or (None, 0) without a face."""
+    def find(self, img, draw=True):
+        """(RGBA mask, shader values), or (None, {}) without a face. Without draw, the mask is None."""
         if not self._landmarks:
             if not self._loading:
                 self._loading = threading.Thread(target=self._load, daemon=True)
                 self._loading.start()
-            return None, 0.0
+            return None, {}
         now = time.monotonic()
         step = min(now - self._last_time, 0.1) / FADE
         self._last_time = now
         found = self._find(img)
         self._presence = min(self._presence + step, 1.0) if found else max(self._presence - step, 0.0)
         if self.points is None or not self._presence:
-            return None, 0.0
+            return None, {}
         height, width = img.shape[:2]
+        values = self._values(height)
+        if not draw:
+            return None, values
         size = mask_size(width, height)
-        mask, face_width = draw_mask(self.points * (size[0] / width, size[1] / height), size)
+        mask = draw_mask(self.points * (size[0] / width, size[1] / height), size)
         if self._presence < 1:
             mask = cv2.convertScaleAbs(mask, alpha=self._presence)
-        return mask, face_width * width / size[0]
+        return mask, values
+
+    def _values(self, height):
+        """Positions for the shaders, in pixels with Y pointing up."""
+        p = self.points * (1, -1) + (0, height)
+        eyes = [p[list(eye)].mean(0) for eye in EYES]
+        across = eyes[1] - eyes[0]
+        mouth = p[list(LIPS)].mean(0)
+        face = p[list(OVAL)].mean(0)
+        numbers = {
+            "iFacePresence": (self._presence,),
+            "iFaceWidth": (np.linalg.norm(p[454] - p[234]),),
+            "iFaceCenter": (*face, np.arctan2(across[1], across[0])),
+            "iEyes": (*eyes[0], *eyes[1]),
+            "iMouth": (*mouth, np.linalg.norm(p[291] - p[61]), np.linalg.norm(p[13] - p[14])),
+        }
+        return {k: tuple(map(float, v)) if len(v) > 1 else float(v[0]) for k, v in numbers.items()}
 
     def _find(self, img):
         """Follow the face from the previous frame, or look for one in the whole image."""

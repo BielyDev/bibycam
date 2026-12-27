@@ -24,8 +24,11 @@ from i18n import tr
 
 FOLDER = Path(__file__).with_name("shaders")
 # menu order; shaders may use any other name
-CATEGORIES = ("Enhance", "Face", "Color", "Light and Lens", "Retro")
+CATEGORIES = ("Enhance", "Face", "Funny Face", "Fun", "Color", "Light and Lens", "Retro")
 OTHER = "Other"
+# what a shader receives when there is no face
+NO_FACE = {"iFacePresence": 0.0, "iFaceWidth": 0.0, "iFaceCenter": (0.0,) * 3, "iEyes": (0.0,) * 4,
+           "iMouth": (0.0,) * 4}
 
 VERTEX_SHADER = """#version 330
 out vec2 uv;
@@ -43,7 +46,11 @@ SHADER_HEADER = """#version 330
 uniform sampler2D iChannel0;  // image
 uniform sampler2D iPrevious;  // this effect's result on the previous frame
 uniform sampler2D iFace;  // face areas: skin, lips, inside of the mouth, eyes
-uniform float iFaceWidth;  // in pixels, 0 without a face
+uniform float iFacePresence;  // 0 without a face, 1 with one, in between while it fades
+uniform float iFaceWidth;  // in pixels
+uniform vec3 iFaceCenter;  // x, y, tilt in radians
+uniform vec4 iEyes;  // x, y of the eye on the left of the image, x, y of the other
+uniform vec4 iMouth;  // x, y, width, opening
 uniform vec3 iResolution;
 uniform float iTime;
 uniform float iTimeDelta;
@@ -205,14 +212,15 @@ class Renderer:
 
     def _uses_face(self, file):
         prog = self.programs.get(file, (None, None))[1]
-        return bool(prog) and "iFace" in prog
+        return bool(prog) and any(name in prog for name in ("iFace", *NO_FACE))
 
     def find_face(self, img, items):
-        """(mask, face width) for apply(). May run in another thread, ahead of the frame being drawn."""
-        if not any(e["enabled"] and self._uses_face(e["file"]) for e in items):
-            return None, 0.0
+        """(mask, shader values) for apply(). May run in another thread, ahead of the frame being drawn."""
+        files = [e["file"] for e in items if e["enabled"] and self._uses_face(e["file"])]
+        if not files:
+            return None, {}
         with self.face_lock:
-            return self.face.mask(img)
+            return self.face.find(img, draw=any("iFace" in self.programs[f][1] for f in files))
 
     def apply(self, img, items, face=None):
         """Apply the effects. Without the result of find_face(), look for the face here."""
@@ -288,15 +296,14 @@ class Renderer:
         self.programs[file] = shader, prog, vao
         return prog, vao
 
-    def _use_mask(self, mask, width):
-        """Send the face mask of this frame to the graphics card. Returns the face width."""
+    def _use_mask(self, mask):
+        """Send the face mask of this frame to the graphics card."""
         if mask is not None:
             self.face_texture.write(np.ascontiguousarray(mask[::-1]))  # effects see Y pointing up
         elif self.face_drawn:
             self.face_texture.write(bytes(self.face_texture.width * self.face_texture.height * 4))
         self.face_drawn = mask is not None
         self.face_texture.use(2)
-        return width
 
     def _render(self, img, active_effects, face):
         if self.ctx is None:
@@ -310,16 +317,17 @@ class Renderer:
             self.check_at = now + 0.5
         default = {"iResolution": (width, height, 1.0), "iTime": now - self.started,
                   "iTimeDelta": now - self.before, "iFrame": self.frame_count,
-                  "iChannel0": 0, "iPrevious": 1, "iFace": 2, "iFaceWidth": 0.0}
+                  "iChannel0": 0, "iPrevious": 1, "iFace": 2, **NO_FACE}
         self.before = now
         self.frame_count += 1
 
         programs = [self._program(effect["file"], check) for _, effect in active_effects]
-        face_files = [effect["file"] for (_, effect), (prog, _) in zip(active_effects, programs)
-                      if prog and "iFace" in prog]
+        face_files = [effect["file"] for _, effect in active_effects
+                      if self._uses_face(effect["file"])]
         if face_files:
             face = face or self.find_face(img, [e for _, e in active_effects])
-            default["iFaceWidth"] = self._use_mask(*face)
+            self._use_mask(face[0])
+            default.update(face[1])
             if self.face.error:
                 message = tr("Face detection is not available: {error}").format(error=self.face.error)[:200]
                 self.errors = {**self.errors, **dict.fromkeys(face_files, message)}

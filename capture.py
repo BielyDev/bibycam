@@ -545,7 +545,7 @@ class Output:
                 face = self._gpu.find_face(img, cfg["effects"])
             except Exception as e:
                 self._gpu.face.error = str(e) or type(e).__name__
-                face = None, 0.0
+                face = None, {}
             self._ready = engine, img, cfg, face
             self._ready_arrived.set()
 

@@ -66,12 +66,13 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }
 ```
 
-- `// Category:` picks the group in the **+** menu. The app uses Enhance, Face, Color, Light and Lens and Retro, but any other name creates a new group. Without this line, the effect goes to Other.
+- `// Category:` picks the group in the **+** menu. The app uses Enhance, Face, Funny Face, Fun, Color, Light and Lens and Retro, but any other name creates a new group. Without this line, the effect goes to Other.
 - Each `uniform float` becomes a control. The comment sets its name, minimum, maximum and default value.
 - `uniform vec3 tint; // Color = #ff8800` becomes a color picker.
 - `iChannel0` is the camera image, with the previous effects in the list already applied.
 - `iPrevious` is this effect's result on the previous frame.
-- `iFace` has the areas of the face: skin in `.r`, lips in `.g`, inside of the mouth in `.b` and eyes in `.a`, from 0 to 1. `iFaceWidth` is the width of the face in pixels, or 0 without a face. The face is only looked for when an active effect uses `iFace`, and everything runs on your computer.
+- `iFace` has the areas of the face: skin in `.r`, lips in `.g`, inside of the mouth in `.b` and eyes in `.a`, from 0 to 1. The face is only looked for when an active effect uses these values, and everything runs on your computer.
+- For effects that follow the face, with positions in pixels like `fragCoord`: `iFacePresence` (0 without a face, 1 with one), `iFaceWidth`, `iFaceCenter` (x, y, tilt), `iEyes` (x, y of each eye) and `iMouth` (x, y, width, opening). They refer to the camera image, so effects that move the image, such as Caricature and Mirror, work best at the end of the list.
 - `iResolution`, `iTime`, `iTimeDelta`, `iFrame` and `iMouse` (always zero) are also available.
 - The image updates when you save the file. If there is an error, it appears in the panel and the last good version keeps running.
 - Shadertoy shaders with several passes (Buffer A, B...) or other textures do not work.
