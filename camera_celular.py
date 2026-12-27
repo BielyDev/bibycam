@@ -1,557 +1,640 @@
-"""Camera do celular (USB) -> ajustes de imagem -> webcam virtual / janela limpa.
-
-Usa o servidor do scrcpy no celular. Requer scrcpy e OBS Studio instalados.
-"""
+"""Camera do Celular: interface."""
 import ctypes
 import json
-import random
-import re
-import shutil
-import socket
-import subprocess
-import threading
-import time
-import tkinter as tk
-from ctypes import wintypes
-from pathlib import Path
-from tkinter import ttk
+import sys
 
-import av
 import cv2
-import numpy as np
-import pyvirtualcam
-from av.codec.hwaccel import HWAccel
-from av.video.reformatter import VideoReformatter
+from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import (
+    QAbstractButton, QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel,
+    QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton, QVBoxLayout, QWidget)
 
-CONFIG = Path(__file__).with_name("config.json")
-SEM_JANELA = subprocess.CREATE_NO_WINDOW
+from captura import (
+    AJUSTES, CAMERAS, CONFIG, QUALIDADES, VISUAL_LIVE, Motor, carregar_config,
+    qualidades_da, tamanho_saida)
 
-CAMERAS = {
-    "Traseira principal": 0,
-    "Traseira aberta": 2,
-    "Frontal": 1,
+FUNDO, LATERAL, CENTRO, REALCE = "#1e1f22", "#2b2d31", "#313338", "#404249"
+TEXTO, APAGADO, DESTAQUE = "#dbdee1", "#949ba4", "#5865f2"
+VERDE, AMARELO, VERMELHO = "#23a55a", "#f0b232", "#da373c"
+
+VISUAIS = {
+    "Live": VISUAL_LIVE,
+    "Natural": dict.fromkeys(AJUSTES, 0.0),
 }
-# (largura, altura, bitrate). Cada camera so aceita os tamanhos da sua lista.
-QUALIDADES = {
-    "4K 16:9": (3840, 2160, 60_000_000),
-    "1440p 16:9": (2560, 1440, 45_000_000),
-    "1080p 16:9": (1920, 1080, 30_000_000),
-    "1440p 4:3": (1920, 1440, 40_000_000),
-    "720p 16:9": (1280, 720, 15_000_000),
+
+ESTILO = f"""
+* {{ font-family: "Segoe UI"; font-size: 14px; color: {TEXTO}; }}
+QToolTip {{ background: #111214; color: {TEXTO}; border: none; padding: 6px 8px; }}
+#raiz, #centro {{ background: {CENTRO}; }}
+#lateral, #ajustes, #conteudo {{ background: {LATERAL}; }}
+#rodape {{ background: #232428; }}
+#titulo {{ font-size: 16px; font-weight: 600; color: #f2f3f5; }}
+#secao {{ font-size: 12px; font-weight: 700; color: {APAGADO}; }}
+#apagado {{ font-size: 12px; color: {APAGADO}; }}
+#valor {{ font-size: 12px; color: {APAGADO}; }}
+#item {{ text-align: left; padding: 8px 10px; border: none; border-radius: 6px;
+         background: transparent; color: {APAGADO}; font-weight: 500; }}
+#item:hover {{ background: #35373c; color: {TEXTO}; }}
+#item:checked {{ background: {REALCE}; color: #ffffff; }}
+#item:focus, #segmento:focus, #redondo:focus, #primario:focus {{ border: 2px solid #00a8fc; }}
+#segmento {{ background: {FUNDO}; border: none; border-radius: 6px; padding: 7px 0; color: {APAGADO}; }}
+#segmento:hover {{ color: {TEXTO}; }}
+#segmento:checked {{ background: {DESTAQUE}; color: #ffffff; font-weight: 600; }}
+#redondo {{ background: {LATERAL}; border: none; border-radius: 24px; }}
+#redondo:hover {{ background: {REALCE}; }}
+#redondo:checked {{ background: #ffffff; }}
+#redondo:disabled {{ background: #2e3035; }}
+#desligar {{ background: {VERMELHO}; border: none; border-radius: 24px; }}
+#desligar:hover {{ background: #a12828; }}
+#desligar[ligar="true"] {{ background: #248046; }}
+#desligar[ligar="true"]:hover {{ background: #1a6334; }}
+#primario {{ background: {DESTAQUE}; color: #ffffff; border: none; border-radius: 6px;
+             padding: 9px 18px; font-weight: 600; }}
+#primario:hover {{ background: #4752c4; }}
+QComboBox {{ background: {FUNDO}; border: none; border-radius: 6px; padding: 8px 10px; }}
+QComboBox::drop-down {{ border: none; width: 0; }}
+QComboBox QAbstractItemView {{ background: {LATERAL}; border: 1px solid {FUNDO}; outline: none;
+                               padding: 4px; selection-background-color: {REALCE}; }}
+QScrollArea {{ border: none; background: {LATERAL}; }}
+QScrollBar:vertical {{ background: transparent; width: 8px; }}
+QScrollBar::handle:vertical {{ background: {FUNDO}; border-radius: 4px; min-height: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+"""
+
+ICONES = {
+    "camera": '<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>',
+    "visual": '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+    "espelhar": '<path d="M12 3v18M8 7l-6 10h6V7zM16 7l6 10h-6V7z"/>',
+    "girar": '<path d="M21 3v6h-6"/><path d="M20.5 13a9 9 0 1 1-2.2-7.4L21 9"/>',
+    "lanterna": '<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>',
+    "janela": '<path d="M14 3h7v7M21 3l-9 9M19 14v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5"/>',
+    "energia": '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
 }
-AJUSTES = {  # nome: (rotulo, minimo, maximo)
-    "brilho": ("Brilho", -0.5, 0.5),
-    "gama": ("Gama", -1.0, 1.0),
-    "contraste": ("Contraste", -0.5, 1.0),
-    "saturacao": ("Saturação", -1.0, 1.0),
-    "temperatura": ("Temperatura", -1.0, 1.0),
-}
-VISUAL_LIVE = dict(brilho=0.0, gama=-0.10, contraste=0.15, saturacao=-0.35, temperatura=0.0)
-PADRAO = dict(
-    camera="Traseira aberta", qualidade="1440p 4:3", fps="30",
-    espelhar=True, girar="0", lanterna=False, webcam=True, **VISUAL_LIVE,
-)
 
 
-def qualidades_da(camera):
-    return [q for q in QUALIDADES if not (camera == "Frontal" and q.startswith("4K"))]
+def pixmap_svg(nome, cor, tam=20, dpr=2):
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="{cor}" '
+           f'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{ICONES[nome]}</svg>')
+    pm = QPixmap(tam * dpr, tam * dpr)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    QSvgRenderer(QByteArray(svg.encode())).render(p)
+    p.end()
+    pm.setDevicePixelRatio(dpr)
+    return pm
 
 
-def carregar_config():
-    cfg = dict(PADRAO)
-    try:
-        salvo = json.loads(CONFIG.read_text("utf-8"))
-        cfg.update({k: v for k, v in salvo.items() if k in PADRAO and type(v) is type(PADRAO[k])})
-    except (OSError, ValueError, AttributeError):
-        pass
-    if cfg["camera"] not in CAMERAS:
-        cfg["camera"] = PADRAO["camera"]
-    if cfg["qualidade"] not in qualidades_da(cfg["camera"]):
-        cfg["qualidade"] = "1080p 16:9"
-    if cfg["fps"] not in ("15", "24", "30"):
-        cfg["fps"] = "30"
-    if cfg["girar"] not in ("0", "90", "180", "270"):
-        cfg["girar"] = "0"
-    return cfg
+def icone(nome, cor=TEXTO, cor_ativo=None):
+    ic = QIcon(pixmap_svg(nome, cor))
+    ic.addPixmap(pixmap_svg(nome, "#5c5e66"), QIcon.Mode.Disabled)
+    if cor_ativo:
+        ic.addPixmap(pixmap_svg(nome, cor_ativo), QIcon.Mode.Normal, QIcon.State.On)
+    return ic
 
 
-# ---------------------------------------------------------------- imagem
-
-def montar_ajuste(cfg):
-    """Devolve (tabela por canal BGR, matriz de saturacao). Escala parecida com a do OBS."""
-    x = np.arange(256, dtype=np.float32) / 255
-    g, c = cfg["gama"], cfg["contraste"]
-    expoente = 1 - g if g < 0 else 1 / (1 + g)
-    ganho = 1 / (1 - c) if c < 0 else 1 + c
-    t = cfg["temperatura"] * 0.25
-    canais = []
-    for mult in (1 - t, 1.0, 1 + t):  # B, G, R
-        y = np.power(np.clip(x * mult, 0, 1), expoente)
-        y = (y - 0.5) * ganho + 0.5 + cfg["brilho"]
-        canais.append(np.clip(y * 255 + 0.5, 0, 255).astype(np.uint8))
-    tabela = np.stack(canais, axis=-1).reshape(1, 256, 3)
-    s = 1 + cfg["saturacao"]
-    luma = np.array([0.0722, 0.7152, 0.2126], dtype=np.float32)
-    matriz = np.eye(3, dtype=np.float32) * s + (1 - s) * np.tile(luma, (3, 1))
-    return tabela, matriz
+def icone_app():
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(DESTAQUE))
+    p.drawRoundedRect(0, 0, 64, 64, 18, 18)
+    p.drawPixmap(14, 14, pixmap_svg("camera", "#ffffff", 36, 1))
+    p.end()
+    return QIcon(pm)
 
 
-def tamanho_saida(largura, altura, girar):
-    """Limita o lado menor a 1080, com dimensoes multiplas de 4."""
-    if girar in ("90", "270"):
-        largura, altura = altura, largura
-    escala = min(1.0, 1080 / min(largura, altura))
-    return int(largura * escala) // 4 * 4, int(altura * escala) // 4 * 4
+def rotulo(texto, nome):
+    r = QLabel(texto)
+    r.setObjectName(nome)
+    return r
 
 
-def processar(frame, saida, cfg, ajuste, conversor):
-    larg, alt = saida
-    if cfg["girar"] in ("90", "270"):
-        larg, alt = alt, larg
-    img = conversor.reformat(frame, width=larg, height=alt, format="bgr24").to_ndarray()
-    giro = {"90": cv2.ROTATE_90_CLOCKWISE, "180": cv2.ROTATE_180,
-            "270": cv2.ROTATE_90_COUNTERCLOCKWISE}.get(cfg["girar"])
-    if giro is not None:
-        img = cv2.rotate(img, giro)
-    if cfg["espelhar"]:
-        img = cv2.flip(img, 1)
-    tabela, matriz = ajuste
-    img = cv2.LUT(img, tabela)
-    if cfg["saturacao"]:
-        img = cv2.transform(img, matriz)
-    return np.ascontiguousarray(img)
+def barra_escura(janela):
+    """Pinta a barra de titulo (a cor exata so funciona no Windows 11)."""
+    c = QColor(FUNDO)
+    dwm = ctypes.windll.dwmapi
+    for atributo, valor in ((20, 1), (35, c.red() | c.green() << 8 | c.blue() << 16)):
+        v = ctypes.c_int(valor)
+        dwm.DwmSetWindowAttribute(ctypes.c_void_p(int(janela.winId())), atributo, ctypes.byref(v), 4)
 
 
-class Decodificador:
+class Video(QWidget):
+    """Mostra o ultimo quadro mantendo a proporcao."""
+
+    def __init__(self, raio=0, parent=None):
+        super().__init__(parent)
+        self.raio, self.quadro = raio, None
+
+    def mostrar(self, quadro):
+        self.quadro = quadro
+        self.update()
+
+    def paintEvent(self, _e):
+        with QPainter(self) as p:
+            p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
+            if self.raio:
+                caminho = QPainterPath()
+                caminho.addRoundedRect(QRectF(self.rect()), self.raio, self.raio)
+                p.setClipPath(caminho)
+            p.fillRect(self.rect(), QColor("#111214" if self.raio else "#000000"))
+            if self.quadro is None:
+                return
+            img, dpr = self.quadro, self.devicePixelRatioF()
+            h, w = img.shape[:2]
+            lw, lh = self.width() * dpr, self.height() * dpr
+            escala = min(lw / w, lh / h)
+            nw, nh = max(1, round(w * escala)), max(1, round(h * escala))
+            if (nw, nh) != (w, h):
+                img = cv2.resize(img, (nw, nh),
+                                 interpolation=cv2.INTER_AREA if escala < 1 else cv2.INTER_LINEAR)
+            qimg = QImage(img.data, nw, nh, nw * 3, QImage.Format.Format_BGR888)
+            qimg.setDevicePixelRatio(dpr)
+            p.drawImage(QPointF((lw - nw) / 2 / dpr, (lh - nh) / 2 / dpr), qimg)
+
+
+class JanelaLimpa(Video):
+    """So a imagem, para o OBS capturar."""
+
     def __init__(self):
-        try:
-            self.ctx = av.CodecContext.create("hevc", "r", hwaccel=HWAccel("d3d11va"))
-        except Exception:
-            self.ctx = av.CodecContext.create("hevc", "r")
+        super().__init__()
+        self.setWindowTitle("Câmera do Celular - limpa")
 
-    def alimentar(self, dados):
-        frames = []
-        for pacote in self.ctx.parse(dados):
-            try:
-                frames += self.ctx.decode(pacote)
-            except av.error.InvalidDataError:
-                pass
-        return frames
+    def ajustar(self, tamanho):
+        tela = self.screen().availableGeometry()
+        dpr = self.devicePixelRatioF()
+        w, h = tamanho[0] / dpr, tamanho[1] / dpr
+        escala = min(1, tela.width() / w, (tela.height() - 40) / h)
+        self.resize(int(w * escala), int(h * escala))
 
 
-# ---------------------------------------------------------------- celular
+class Interruptor(QAbstractButton):
+    def __init__(self):
+        super().__init__()
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedSize(40, 24)
 
-class ErroCamera(Exception):
-    pass
-
-
-def achar_scrcpy():
-    """Devolve (adb, servidor, versao)."""
-    pastas = [Path.home() / "scoop/apps/scrcpy/current"]
-    exe = shutil.which("scrcpy")
-    if exe:
-        pastas.append(Path(exe).resolve().parent)
-    for pasta in pastas:
-        adb, servidor, prog = pasta / "adb.exe", pasta / "scrcpy-server", pasta / "scrcpy.exe"
-        if adb.exists() and servidor.exists() and prog.exists():
-            texto = subprocess.run([prog, "--version"], capture_output=True, text=True,
-                                   creationflags=SEM_JANELA, timeout=15).stdout
-            versao = re.search(r"scrcpy (\S+)", texto)
-            if versao:
-                return str(adb), str(servidor), versao.group(1)
-    raise ErroCamera("Não encontrei o scrcpy instalado.")
+    def paintEvent(self, _e):
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor("#00a8fc"), 2) if self.hasFocus() else Qt.PenStyle.NoPen)
+            p.setBrush(QColor(VERDE if self.isChecked() else "#80848e"))
+            p.drawRoundedRect(QRectF(1, 1, 38, 22), 11, 11)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#ffffff"))
+            p.drawEllipse(QRectF(20 if self.isChecked() else 4, 4, 16, 16))
 
 
-class Celular:
-    """Uma transmissao de video do celular, lida por um socket local."""
+class Deslizante(QSlider):
+    """Barra preenchida a partir do zero; dois cliques zeram."""
 
-    def __init__(self, opcoes):
-        self.adb, servidor, versao = achar_scrcpy()
-        self.serial = self._achar_usb()
-        self.log = []
-        self.porta = self.proc = self.sock = None
-        scid = f"{random.getrandbits(31):08x}"
-        remoto = "/data/local/tmp/camera-celular-server.jar"
-        try:
-            self._adb("push", servidor, remoto)
-            self.porta = int(self._adb("forward", "tcp:0", f"localabstract:scrcpy_{scid}").strip())
-            args = dict(scid=scid, log_level="info", tunnel_forward="true", audio="false",
-                        control="false", cleanup="false", raw_stream="true",
-                        video_codec="h265", **opcoes)
-            comando = (f"CLASSPATH={remoto} app_process / com.genymobile.scrcpy.Server {versao} "
-                       + " ".join(f"{k}={v}" for k, v in args.items()))
-            self.proc = subprocess.Popen(
-                [self.adb, "-s", self.serial, "shell", comando], stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                encoding="utf-8", errors="replace", creationflags=SEM_JANELA)
-            threading.Thread(target=self._ler_log, daemon=True).start()
-        except BaseException:
-            self.fechar()
-            raise
+    MARGEM = 8
 
-    def _achar_usb(self):
-        saida = subprocess.run([self.adb, "devices", "-l"], capture_output=True, text=True,
-                               creationflags=SEM_JANELA, timeout=20).stdout
-        linhas = [l.split() for l in saida.splitlines()[1:] if l.strip()]
-        prontos = [l[0] for l in linhas if len(l) > 1 and l[1] == "device"]
-        if prontos:
-            return next((s for s in prontos if ":" not in s), prontos[0])
-        if any("unauthorized" in l for l in linhas):
-            raise ErroCamera("Aceite a depuração USB na tela do celular.")
-        raise ErroCamera("Celular não encontrado. Confira o cabo e a depuração USB.")
+    def __init__(self, minimo, maximo):
+        super().__init__(Qt.Orientation.Horizontal)
+        self.setRange(round(minimo * 100), round(maximo * 100))
+        self.setPageStep(10)
+        self.setFixedHeight(22)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Dois cliques para zerar")
 
-    def _adb(self, *args):
-        r = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True, text=True,
-                           creationflags=SEM_JANELA, timeout=20)
-        if r.returncode:
-            raise ErroCamera(f"Falha no adb: {(r.stderr or r.stdout).strip()[:150]}")
-        return r.stdout
+    def _x(self, valor):
+        fracao = (valor - self.minimum()) / (self.maximum() - self.minimum())
+        return self.MARGEM + fracao * (self.width() - 2 * self.MARGEM)
 
-    def _ler_log(self):
-        for linha in self.proc.stdout:
-            self.log.append(linha.rstrip())
-            del self.log[:-60]
+    def _ir_para(self, x):
+        fracao = (x - self.MARGEM) / (self.width() - 2 * self.MARGEM)
+        self.setValue(round(self.minimum() + fracao * (self.maximum() - self.minimum())))
 
-    def conectar(self, parar):
-        """O adb aceita a conexao antes de o servidor existir; insiste ate chegar video."""
-        limite = time.monotonic() + 12
-        while time.monotonic() < limite and not parar.is_set():
-            if self.proc.poll() is not None:
-                break
-            s = None
-            try:
-                s = socket.create_connection(("127.0.0.1", self.porta), timeout=2)
-                s.settimeout(5)
-                dados = s.recv(1 << 18)
-                if dados:
-                    self.sock = s
-                    return dados
-            except OSError:
-                pass
-            if s:
-                s.close()
-            time.sleep(0.1)
-        if parar.is_set():
-            return b""
-        raise self.erro()
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._ir_para(e.position().x())
 
-    def erro(self):
-        time.sleep(0.3)  # deixa o resto do log chegar
-        texto = "\n".join(self.log)
-        if "CAMERA_IN_USE" in texto or "Higher-priority" in texto or "Camera error" in texto:
-            return ErroCamera("A câmera está em uso. Feche o scrcpy, DroidCam ou Vincular ao Windows.")
-        erros = [l for l in self.log if "ERROR" in l]
-        return ErroCamera(erros[0][:160] if erros else "A transmissão do celular parou.")
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.MouseButton.LeftButton:
+            self._ir_para(e.position().x())
 
-    def fechar(self):
-        if self.sock:
-            self.sock.close()
-        if self.proc and self.proc.poll() is None:
-            try:
-                self.proc.wait(1.5)
-            except subprocess.TimeoutExpired:
-                self.proc.terminate()
-        if self.porta:
-            subprocess.run([self.adb, "-s", self.serial, "forward", "--remove", f"tcp:{self.porta}"],
-                           capture_output=True, creationflags=SEM_JANELA)
+    def mouseReleaseEvent(self, e):
+        e.accept()
+
+    def mouseDoubleClickEvent(self, _e):
+        self.setValue(0)
+
+    def wheelEvent(self, e):
+        e.ignore()  # deixa o painel rolar sem mexer no ajuste
+
+    def paintEvent(self, _e):
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            meio, x, zero = self.height() / 2, self._x(self.value()), self._x(0)
+            p.setBrush(QColor("#4e5058"))
+            p.drawRoundedRect(QRectF(self.MARGEM, meio - 3, self.width() - 2 * self.MARGEM, 6), 3, 3)
+            p.setBrush(QColor(DESTAQUE))
+            p.drawRoundedRect(QRectF(min(x, zero), meio - 3, abs(x - zero), 6), 3, 3)
+            if self.hasFocus():
+                p.setPen(QPen(QColor("#00a8fc"), 2))
+            p.setBrush(QColor("#ffffff"))
+            p.drawEllipse(QPointF(x, meio), 7, 7)
 
 
-# ---------------------------------------------------------------- motor
+class Seletor(QComboBox):
+    def wheelEvent(self, e):
+        e.ignore()
 
-class Motor:
-    """Roda a captura em uma thread e guarda o ultimo quadro pronto."""
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor(APAGADO), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                          Qt.PenJoinStyle.RoundJoin))
+            x, y = self.width() - 18, self.height() / 2
+            p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
 
-    def __init__(self, cfg, opcoes=None):
-        self.cfg = dict(cfg)
+
+class Janela(QWidget):
+    def __init__(self, opcoes=None):
+        super().__init__()
         self.opcoes = opcoes
-        self.ajuste = montar_ajuste(self.cfg)
-        self.parar = threading.Event()
-        self.quadro, self.numero = None, 0
-        self.bruto, self.chegou, self.falha_ajuste = None, threading.Event(), None
-        self.estado, self.falhou = "Conectando ao celular...", False
-        self.thread = threading.Thread(target=self._rodar, daemon=True)
-        self.thread.start()
-
-    def atualizar(self, cfg):
-        self.ajuste = montar_ajuste(cfg)
-        self.cfg = dict(cfg)
-
-    def _rodar(self):
-        celular = webcam = ajustador = None
-        cfg = self.cfg
-        try:
-            larg, alt, bitrate = QUALIDADES[cfg["qualidade"]]
-            opcoes = self.opcoes or dict(
-                video_source="camera", camera_id=CAMERAS[cfg["camera"]],
-                camera_size=f"{larg}x{alt}", camera_fps=cfg["fps"], video_bit_rate=bitrate,
-                **({"camera_torch": "true"} if cfg["lanterna"] and cfg["camera"] == "Traseira principal" else {}))
-            saida = tamanho_saida(larg, alt, cfg["girar"])
-            celular = Celular(opcoes)
-            dados = celular.conectar(self.parar)
-            aviso = "webcam desligada"
-            if cfg["webcam"] and not self.parar.is_set():
-                try:
-                    webcam = pyvirtualcam.Camera(*saida, int(cfg["fps"]), backend="obs",
-                                                 fmt=pyvirtualcam.PixelFormat.BGR)
-                    aviso = "webcam: OBS Virtual Camera"
-                except RuntimeError:
-                    aviso = "webcam ocupada (pare a câmera virtual no OBS)"
-            dec = Decodificador()
-            ajustador = threading.Thread(target=self._ajustar, args=(saida, webcam, aviso), daemon=True)
-            ajustador.start()
-            while not self.parar.is_set():
-                frames = dec.alimentar(dados)
-                if frames:
-                    self.bruto = frames[-1]  # so o mais recente: evita acumular atraso
-                    self.chegou.set()
-                if self.falha_ajuste:
-                    raise self.falha_ajuste
-                dados = celular.sock.recv(1 << 20)
-                if not dados:
-                    raise celular.erro()
-        except ErroCamera as e:
-            self.estado, self.falhou = str(e), True
-        except TimeoutError:
-            self.estado, self.falhou = "O celular parou de enviar imagem.", True
-        except Exception as e:
-            self.estado, self.falhou = f"Erro: {e}", True
-        finally:
-            self.parar.set()
-            self.chegou.set()
-            if ajustador:
-                ajustador.join(3)
-            if webcam:
-                webcam.close()
-            if celular:
-                celular.fechar()
-
-    def _ajustar(self, saida, webcam, aviso):
-        """Aplica os ajustes em paralelo com a decodificacao."""
-        try:
-            conversor = VideoReformatter()
-            contagem, inicio = 0, time.monotonic()
-            while True:
-                self.chegou.wait()
-                self.chegou.clear()
-                if self.parar.is_set():
-                    return
-                img = processar(self.bruto, saida, self.cfg, self.ajuste, conversor)
-                if webcam:
-                    webcam.send(img)
-                self.quadro = img
-                self.numero += 1
-                contagem += 1
-                agora = time.monotonic()
-                if agora - inicio >= 1:
-                    self.estado = f"{saida[0]}x{saida[1]}  |  {contagem / (agora - inicio):.0f} fps  |  {aviso}"
-                    contagem, inicio = 0, agora
-        except Exception as e:
-            self.falha_ajuste = e
-
-    def encerrar(self):
-        self.parar.set()
-
-
-# ---------------------------------------------------------------- desenho (GDI)
-
-class _Cabecalho(ctypes.Structure):
-    _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
-                ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD),
-                ("biCompression", wintypes.DWORD), ("biSizeImage", wintypes.DWORD),
-                ("biXPelsPerMeter", wintypes.LONG), ("biYPelsPerMeter", wintypes.LONG),
-                ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD)]
-
-
-_user32, _gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
-_user32.GetDC.argtypes, _user32.GetDC.restype = [wintypes.HWND], wintypes.HDC
-_user32.ReleaseDC.argtypes = [wintypes.HWND, wintypes.HDC]
-_gdi32.SetDIBitsToDevice.argtypes = (
-    [wintypes.HDC] + [ctypes.c_int] * 2 + [wintypes.DWORD] * 2 + [ctypes.c_int] * 2
-    + [wintypes.UINT] * 2 + [ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT])
-
-
-def desenhar(widget, img):
-    """Desenha a imagem centralizada no widget, mantendo a proporcao."""
-    lw, lh = widget.winfo_width(), widget.winfo_height()
-    h, w = img.shape[:2]
-    escala = min(lw / w, lh / h)
-    nw, nh = max(4, int(w * escala) // 4 * 4), max(4, int(h * escala))
-    if (nw, nh) != (w, h):
-        img = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA if escala < 1 else cv2.INTER_LINEAR)
-    cab = _Cabecalho(ctypes.sizeof(_Cabecalho), nw, -nh, 1, 24)
-    hwnd = widget.winfo_id()
-    dc = _user32.GetDC(hwnd)
-    _gdi32.SetDIBitsToDevice(dc, (lw - nw) // 2, (lh - nh) // 2, nw, nh, 0, 0, 0, nh,
-                             img.ctypes.data, ctypes.byref(cab), 0)
-    _user32.ReleaseDC(hwnd, dc)
-
-
-# ---------------------------------------------------------------- interface
-
-class App:
-    def __init__(self, raiz, opcoes=None):
-        self.raiz, self.opcoes = raiz, opcoes
         self.cfg = carregar_config()
-        self.motor = None
-        self.limpa = None
+        self.motor = self.ultimo_motor = None
         self.visto = -1
-        self._salvar_id = None
-        raiz.title("Câmera do Celular")
-        raiz.minsize(820, 480)
-        raiz.protocol("WM_DELETE_WINDOW", self.sair)
+        self.limpa = JanelaLimpa()
+        self.setObjectName("raiz")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setWindowTitle("Câmera do Celular")
+        self.resize(1180, 700)
+        self.setMinimumSize(940, 520)
 
-        self.video = tk.Frame(raiz, bg="black", width=720, height=540)
-        self.video.pack(side="left", fill="both", expand=True)
-        self.video.bind("<Expose>", self.redesenhar)
-        painel = ttk.Frame(raiz, padding=12)
-        painel.pack(side="right", fill="y")
-        self.vars = {}
+        base = QHBoxLayout(self)
+        base.setContentsMargins(0, 0, 0, 0)
+        base.setSpacing(0)
+        base.addWidget(self._lateral())
+        base.addWidget(self._centro(), 1)
+        base.addWidget(self._ajustes())
 
-        self.combos = {}
-        for nome, rotulo, valores in (
-                ("camera", "Câmera", list(CAMERAS)),
-                ("qualidade", "Qualidade", qualidades_da(self.cfg["camera"])),
-                ("fps", "Quadros por segundo", ["30", "24", "15"]),
-                ("girar", "Girar", ["0", "90", "180", "270"])):
-            ttk.Label(painel, text=rotulo).pack(anchor="w")
-            v = self.vars[nome] = tk.StringVar(value=self.cfg[nome])
-            c = self.combos[nome] = ttk.Combobox(painel, textvariable=v, values=valores,
-                                                 state="readonly", width=30)
-            c.pack(fill="x", pady=(0, 6))
-            c.bind("<<ComboboxSelected>>", lambda _e: self.mudou(reiniciar=True))
-        for nome, rotulo, reinicia in (
-                ("espelhar", "Espelhar", False),
-                ("lanterna", "Lanterna (só na traseira principal)", True),
-                ("webcam", "Enviar para a webcam virtual", True)):
-            v = self.vars[nome] = tk.BooleanVar(value=self.cfg[nome])
-            ttk.Checkbutton(painel, text=rotulo, variable=v,
-                            command=lambda r=reinicia: self.mudou(reiniciar=r)).pack(anchor="w")
-
-        ttk.Separator(painel).pack(fill="x", pady=8)
-        self.rotulos = {}
-        for nome, (rotulo, minimo, maximo) in AJUSTES.items():
-            linha = ttk.Frame(painel)
-            linha.pack(fill="x")
-            ttk.Label(linha, text=rotulo).pack(side="left")
-            self.rotulos[nome] = ttk.Label(linha)
-            self.rotulos[nome].pack(side="right")
-            v = self.vars[nome] = tk.DoubleVar(value=self.cfg[nome])
-            ttk.Scale(painel, from_=minimo, to=maximo, variable=v,
-                      command=lambda _v: self.mudou()).pack(fill="x", pady=(0, 4))
-        botoes = ttk.Frame(painel)
-        botoes.pack(fill="x", pady=6)
-        ttk.Button(botoes, text="Visual live",
-                   command=lambda: self.aplicar(VISUAL_LIVE)).pack(side="left", expand=True, fill="x")
-        ttk.Button(botoes, text="Zerar",
-                   command=lambda: self.aplicar(dict.fromkeys(AJUSTES, 0.0))).pack(side="left", expand=True, fill="x")
-        self.botao = ttk.Button(painel, command=self.alternar)
-        self.botao.pack(fill="x", pady=(6, 2))
-        ttk.Button(painel, text="Janela limpa (para o OBS)", command=self.abrir_limpa).pack(fill="x")
-        self.estado = ttk.Label(painel, wraplength=230)
-        self.estado.pack(anchor="w", pady=8)
-
-        self.mostrar_valores()
+        self.salvar_depois = QTimer(self, singleShot=True, interval=500)
+        self.salvar_depois.timeout.connect(self.salvar)
+        self.relogio = QTimer(self, interval=10)
+        self.relogio.setTimerType(Qt.TimerType.PreciseTimer)
+        self.relogio.timeout.connect(self.ciclo)
+        # contorno de foco so para quem navega com Tab
+        for b in self.findChildren(QAbstractButton):
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        self.setFocus()
+        self.sincronizar()
         self.iniciar()
-        self.ciclo()
+        self.relogio.start()
 
-    def mostrar_valores(self):
-        for nome, rotulo in self.rotulos.items():
-            rotulo.config(text=f"{self.vars[nome].get():+.2f}")
+    # ---- montagem
 
-    def mudou(self, reiniciar=False):
-        permitidas = qualidades_da(self.vars["camera"].get())
-        self.combos["qualidade"].config(values=permitidas)
-        if self.vars["qualidade"].get() not in permitidas:
-            self.vars["qualidade"].set("1440p 16:9")
-        self.cfg = {k: v.get() for k, v in self.vars.items()}
-        for nome in AJUSTES:
-            self.cfg[nome] = round(self.cfg[nome], 2)
-        self.mostrar_valores()
-        if self._salvar_id:
-            self.raiz.after_cancel(self._salvar_id)
-        self._salvar_id = self.raiz.after(500, self.salvar)
+    def _item(self, texto, nome_icone, ao_clicar, grupo):
+        b = QPushButton("  " + texto)
+        b.setObjectName("item")
+        b.setCheckable(True)
+        b.setIcon(icone(nome_icone, APAGADO, "#ffffff"))
+        b.setIconSize(QSize(18, 18))
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(ao_clicar)
+        grupo.addButton(b)
+        return b
+
+    def _lateral(self):
+        w = QFrame(objectName="lateral")
+        w.setFixedWidth(220)
+        fora = QVBoxLayout(w)
+        fora.setContentsMargins(0, 0, 0, 0)
+        cima = QVBoxLayout()
+        cima.setContentsMargins(10, 18, 10, 10)
+        cima.setSpacing(3)
+        titulo = rotulo("Câmera do Celular", "titulo")
+        titulo.setContentsMargins(8, 0, 0, 14)
+        cima.addWidget(titulo)
+
+        def secao(texto):
+            s = rotulo(texto, "secao")
+            s.setContentsMargins(8, 6, 0, 4)
+            cima.addWidget(s)
+
+        secao("CÂMERAS")
+        self.grupo_cameras = QButtonGroup(self)
+        self.b_cameras = {}
+        for nome in CAMERAS:
+            b = self._item(nome, "camera", lambda _=0, n=nome: self.trocar_camera(n), self.grupo_cameras)
+            self.b_cameras[nome] = b
+            cima.addWidget(b)
+        cima.addSpacing(12)
+        secao("VISUAIS")
+        self.grupo_visuais = QButtonGroup(self)
+        self.b_visuais = {}
+        for nome in VISUAIS:
+            b = self._item(nome, "visual", lambda _=0, n=nome: self.aplicar_visual(n), self.grupo_visuais)
+            self.b_visuais[nome] = b
+            cima.addWidget(b)
+        cima.addStretch()
+        fora.addLayout(cima, 1)
+
+        rodape = QFrame(objectName="rodape")
+        r = QHBoxLayout(rodape)
+        r.setContentsMargins(16, 10, 10, 10)
+        r.setSpacing(12)
+        self.ponto = QLabel()
+        self.ponto.setFixedSize(10, 10)
+        textos = QVBoxLayout()
+        textos.setSpacing(0)
+        self.l_estado = QLabel()
+        self.l_estado.setStyleSheet("font-weight: 600;")
+        self.l_detalhe = rotulo("", "apagado")
+        textos.addWidget(self.l_estado)
+        textos.addWidget(self.l_detalhe)
+        r.addWidget(self.ponto)
+        r.addLayout(textos, 1)
+        fora.addWidget(rodape)
+        return w
+
+    def _redondo(self, nome_icone, dica, ao_clicar, marcavel=False):
+        b = QToolButton(objectName="redondo")
+        b.setFixedSize(48, 48)
+        b.setIconSize(QSize(20, 20))
+        b.setIcon(icone(nome_icone, TEXTO, FUNDO))
+        b.setCheckable(marcavel)
+        b.setToolTip(dica)
+        b.setAccessibleName(dica)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(ao_clicar)
+        return b
+
+    def _centro(self):
+        w = QFrame(objectName="centro")
+        c = QVBoxLayout(w)
+        c.setContentsMargins(16, 16, 16, 16)
+        c.setSpacing(16)
+        self.video = Video(raio=10)
+        self.video.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
+        c.addWidget(self.video, 1)
+
+        aviso = QVBoxLayout(self.video)
+        aviso.setSpacing(6)
+        aviso.addStretch()
+        self.l_aviso = rotulo("", "titulo")
+        self.l_ajuda = rotulo("", "apagado")
+        for l in (self.l_aviso, self.l_ajuda):
+            l.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            l.setWordWrap(True)
+            aviso.addWidget(l)
+        self.b_tentar = QPushButton("Tentar de novo", objectName="primario")
+        self.b_tentar.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.b_tentar.clicked.connect(self.iniciar)
+        aviso.addSpacing(8)
+        aviso.addWidget(self.b_tentar, 0, Qt.AlignmentFlag.AlignCenter)
+        aviso.addStretch()
+
+        barra = QHBoxLayout()
+        barra.setSpacing(12)
+        barra.addStretch()
+        self.b_espelhar = self._redondo("espelhar", "Espelhar imagem",
+                                        lambda v: self.mudar("espelhar", v), True)
+        self.b_girar = self._redondo("girar", "Girar 90°", self.girar)
+        self.b_lanterna = self._redondo("lanterna", "Lanterna",
+                                        lambda v: self.mudar("lanterna", v, True), True)
+        self.b_janela = self._redondo("janela", "Abrir janela limpa para o OBS", self.abrir_limpa)
+        self.b_energia = self._redondo("energia", "Desligar câmera", self.alternar)
+        self.b_energia.setObjectName("desligar")
+        for b in (self.b_espelhar, self.b_girar, self.b_lanterna, self.b_janela, self.b_energia):
+            barra.addWidget(b)
+        barra.addStretch()
+        c.addLayout(barra)
+        return w
+
+    def _ajustes(self):
+        rolagem = QScrollArea(objectName="ajustes")
+        rolagem.setFixedWidth(280)
+        rolagem.setWidgetResizable(True)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        w = QWidget(objectName="conteudo")
+        rolagem.setWidget(w)
+        a = QVBoxLayout(w)
+        a.setContentsMargins(18, 20, 18, 18)
+        a.setSpacing(8)
+
+        a.addWidget(rotulo("QUALIDADE", "secao"))
+        self.c_qualidade = Seletor()
+        self.c_qualidade.activated.connect(
+            lambda _: self.mudar("qualidade", self.c_qualidade.currentText(), True))
+        a.addWidget(self.c_qualidade)
+        a.addSpacing(8)
+
+        a.addWidget(rotulo("QUADROS POR SEGUNDO", "secao"))
+        linha = QHBoxLayout()
+        linha.setSpacing(6)
+        self.grupo_fps = QButtonGroup(self)
+        self.b_fps = {}
+        for f in ("15", "24", "30"):
+            b = QPushButton(f, objectName="segmento")
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=0, v=f: self.mudar("fps", v, True))
+            self.grupo_fps.addButton(b)
+            self.b_fps[f] = b
+            linha.addWidget(b)
+        a.addLayout(linha)
+        a.addSpacing(8)
+
+        a.addWidget(rotulo("IMAGEM", "secao"))
+        self.barras, self.valores = {}, {}
+        for nome, (texto, minimo, maximo) in AJUSTES.items():
+            topo = QHBoxLayout()
+            topo.addWidget(QLabel(texto))
+            topo.addStretch()
+            self.valores[nome] = rotulo("", "valor")
+            topo.addWidget(self.valores[nome])
+            a.addLayout(topo)
+            s = self.barras[nome] = Deslizante(minimo, maximo)
+            s.setAccessibleName(texto)
+            s.valueChanged.connect(lambda v, n=nome: self.mudar(n, v / 100))
+            a.addWidget(s)
+        a.addSpacing(8)
+
+        a.addWidget(rotulo("SAÍDA", "secao"))
+        linha = QHBoxLayout()
+        linha.addWidget(QLabel("Webcam virtual"))
+        linha.addStretch()
+        self.i_webcam = Interruptor()
+        self.i_webcam.setAccessibleName("Webcam virtual")
+        self.i_webcam.clicked.connect(lambda v: self.mudar("webcam", v, True))
+        linha.addWidget(self.i_webcam)
+        a.addLayout(linha)
+        self.l_webcam = rotulo("", "apagado")
+        self.l_webcam.setWordWrap(True)
+        a.addWidget(self.l_webcam)
+        a.addStretch()
+        return rolagem
+
+    # ---- ajustes
+
+    def sincronizar(self):
+        """Leva a configuracao atual para os controles, sem disparar mudancas."""
+        c = self.cfg
+        self.b_cameras[c["camera"]].setChecked(True)
+        self.c_qualidade.clear()
+        self.c_qualidade.addItems(qualidades_da(c["camera"]))
+        self.c_qualidade.setCurrentText(c["qualidade"])
+        self.b_fps[c["fps"]].setChecked(True)
+        self.b_espelhar.setChecked(c["espelhar"])
+        principal = c["camera"] == "Traseira principal"
+        self.b_lanterna.setEnabled(principal)
+        self.b_lanterna.setChecked(principal and c["lanterna"])
+        self.b_lanterna.setToolTip("Lanterna" if principal else "Lanterna: só na traseira principal")
+        self.i_webcam.setChecked(c["webcam"])
+        for nome, barra in self.barras.items():
+            barra.blockSignals(True)
+            barra.setValue(round(c[nome] * 100))
+            barra.blockSignals(False)
+            self.valores[nome].setText(f"{c[nome]:+.2f}" if c[nome] else "0")
+        self.grupo_visuais.setExclusive(False)
+        for nome, valores in VISUAIS.items():
+            self.b_visuais[nome].setChecked(all(abs(c[k] - v) < 0.005 for k, v in valores.items()))
+        self.grupo_visuais.setExclusive(True)
+
+    def mudar(self, nome, valor, reiniciar=False):
+        self.mudar_varios({nome: valor}, reiniciar)
+
+    def mudar_varios(self, valores, reiniciar=False):
+        mudou = any(self.cfg[k] != v for k, v in valores.items())
+        self.cfg.update(valores)
+        self.sincronizar()
+        if not mudou:
+            return
+        self.salvar_depois.start()
         if self.motor and reiniciar:
             self.iniciar()
         elif self.motor:
             self.motor.atualizar(self.cfg)
 
-    def aplicar(self, valores):
-        for nome, valor in valores.items():
-            self.vars[nome].set(valor)
-        self.mudou()
+    def trocar_camera(self, nome):
+        novo = {"camera": nome}
+        if self.cfg["qualidade"] not in qualidades_da(nome):
+            novo["qualidade"] = "1440p 16:9"
+        self.mudar_varios(novo, True)
+
+    def aplicar_visual(self, nome):
+        self.mudar_varios(dict(VISUAIS[nome]))
+
+    def girar(self):
+        self.mudar("girar", str((int(self.cfg["girar"]) + 90) % 360), True)
 
     def salvar(self):
-        self._salvar_id = None
         try:
             CONFIG.write_text(json.dumps(self.cfg, indent=2, ensure_ascii=False), "utf-8")
-        except OSError as e:
-            self.estado.config(text=f"Não consegui salvar os ajustes: {e}")
+        except OSError:
+            self.l_detalhe.setText("Não consegui salvar os ajustes")
+
+    # ---- camera
 
     def iniciar(self):
-        self.parar_motor()
-        self.visto = -1
-        self.motor = Motor(self.cfg, self.opcoes)
-        self.botao.config(text="Parar câmera")
-
-    def parar_motor(self):
         if self.motor:
             self.motor.encerrar()
-            self.motor.thread.join(8)  # libera a camera antes de reabrir
-            self.motor = None
+        self.visto = -1
+        # o novo motor espera o anterior soltar a camera, sem travar a janela
+        self.motor = self.ultimo_motor = Motor(self.cfg, self.opcoes, self.ultimo_motor)
+        self.mostrar_estado()
 
     def alternar(self):
-        if self.motor:
-            self.parar_motor()
-            self.botao.config(text="Ligar câmera")
-            self.estado.config(text="Câmera desligada.")
+        if self.motor and not self.motor.erro:
+            self.motor.encerrar()
+            self.motor = None
+            self.mostrar_estado()
         else:
             self.iniciar()
 
     def abrir_limpa(self):
-        if self.limpa and self.limpa.winfo_exists():
-            self.limpa.lift()
-            return
         larg, alt, _ = QUALIDADES[self.cfg["qualidade"]]
-        w, h = tamanho_saida(larg, alt, self.cfg["girar"])
-        self.limpa = tk.Toplevel(self.raiz, bg="black")
-        self.limpa.title("Câmera do Celular - limpa")
-        self.limpa.bind("<Expose>", self.redesenhar)
-        escala = min(1, self.raiz.winfo_screenwidth() / w, (self.raiz.winfo_screenheight() - 80) / h)
-        self.limpa.geometry(f"{int(w * escala)}x{int(h * escala)}+0+0")
-
-    def redesenhar(self, _evento=None):
-        self.visto = -1
+        if not self.limpa.isVisible():
+            self.limpa.ajustar(tamanho_saida(larg, alt, self.cfg["girar"]))
+        self.limpa.showNormal()
+        self.limpa.raise_()
 
     def ciclo(self):
         m = self.motor
-        if m:
-            if m.numero != self.visto and m.quadro is not None:
-                self.visto, img = m.numero, m.quadro
-                if self.raiz.state() != "iconic":
-                    desenhar(self.video, img)
-                if self.limpa and self.limpa.winfo_exists() and self.limpa.state() != "iconic":
-                    desenhar(self.limpa, img)
-            if self.estado.cget("text") != m.estado:
-                self.estado.config(text=m.estado)
-            if m.falhou:
-                self.motor = None
-                self.botao.config(text="Tentar de novo")
-        self.raiz.after(10, self.ciclo)
+        if m and m.numero != self.visto and m.quadro is not None:
+            self.visto = m.numero
+            for v in (self.video, self.limpa):
+                if v.isVisible() and not v.window().isMinimized():
+                    v.mostrar(m.quadro)
+        self.mostrar_estado()
 
-    def sair(self):
+    def mostrar_estado(self):
+        m = self.motor
+        aviso = ajuda = detalhe = ""
+        if not m:
+            cor, estado, aviso = "#80848e", "Desligada", "Câmera desligada"
+            ajuda = "Use o botão verde para ligar."
+        elif m.erro:
+            cor, estado, aviso, ajuda = VERMELHO, "Sem imagem", "Não consegui abrir a câmera", m.erro
+        elif m.numero == 0:
+            cor, estado, aviso = AMARELO, "Conectando", "Conectando ao celular..."
+        else:
+            cor, estado = VERDE, "Ao vivo"
+            detalhe = f"{m.saida[0]}×{m.saida[1]}" + (f"  •  {m.fps} fps" if m.fps else "")
+        if not self.cfg["webcam"]:
+            webcam = "Desligada."
+        elif m and not m.erro and m.webcam == "ocupada":
+            webcam = "Ocupada. Pare a câmera virtual no OBS e ligue de novo aqui."
+        else:
+            webcam = "Escolha “OBS Virtual Camera” no Discord, Zoom etc."
+
+        atual = (cor, estado, detalhe, aviso, ajuda, webcam)
+        if atual == getattr(self, "_estado", None):
+            return
+        self._estado = atual
+        self.ponto.setStyleSheet(f"background: {cor}; border-radius: 5px;")
+        self.l_estado.setText(estado)
+        self.l_detalhe.setText(detalhe)
+        self.l_detalhe.setVisible(bool(detalhe))
+        self.l_aviso.setText(aviso)
+        self.l_ajuda.setText(ajuda)
+        self.l_aviso.setVisible(bool(aviso))
+        self.l_ajuda.setVisible(bool(ajuda))
+        self.b_tentar.setVisible(bool(m and m.erro))
+        self.l_webcam.setText(webcam)
+        if aviso:
+            self.video.mostrar(None)
+            self.limpa.mostrar(None)
+        ligar = not m or bool(m.erro)
+        self.b_energia.setProperty("ligar", ligar)
+        self.b_energia.setToolTip("Ligar câmera" if ligar else "Desligar câmera")
+        self.b_energia.style().polish(self.b_energia)
+
+    def closeEvent(self, e):
+        self.relogio.stop()
         self.salvar()
-        self.parar_motor()
-        self.raiz.destroy()
+        self.hide()
+        self.limpa.close()
+        if self.ultimo_motor:
+            self.ultimo_motor.encerrar()
+            self.ultimo_motor.thread.join(8)
+        e.accept()
+        QApplication.quit()
 
 
 def main():
-    try:
-        ctypes.windll.shcore.SetProcessDpiAwareness(1)
-    except OSError:
-        pass
-    raiz = tk.Tk()
-    App(raiz)
-    raiz.mainloop()
+    # agrupa a janela com o proprio icone na barra de tarefas
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("CameraCelular")
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    app.setStyleSheet(ESTILO)
+    app.setWindowIcon(icone_app())
+    janela = Janela()
+    barra_escura(janela)
+    barra_escura(janela.limpa)
+    janela.show()
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

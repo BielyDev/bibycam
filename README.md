@@ -1,6 +1,6 @@
 # Câmera do Celular
 
-Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca d'água, com ajustes de imagem ao vivo.
+Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca d'água, com ajustes de imagem ao vivo. Interface em PySide6.
 
 ## Recursos
 
@@ -9,7 +9,7 @@ Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca 
 - Espelhamento e lanterna
 - Saída pela OBS Virtual Camera, para Discord, Zoom etc.
 - Janela limpa para capturar no OBS
-- Ajustes salvos automaticamente
+- Visuais prontos (Live e Natural) e ajustes salvos automaticamente
 
 ## Requisitos
 
@@ -22,22 +22,27 @@ Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca 
 ## Como usar
 
 1. Conecte o celular por USB e aceite a depuração.
-2. Abra `Abrir Camera.bat`. Na primeira vez, ele cria um ambiente em `%USERPROFILE%\.camera-celular` e baixa as bibliotecas.
+2. Abra `Abrir Camera.bat`. Na primeira vez, ou quando o `requirements.txt` mudar, ele prepara o ambiente em `%USERPROFILE%\.camera-celular`.
 3. No aplicativo de vídeo, escolha **OBS Virtual Camera**.
 
-Para usar em uma live, clique em **Janela limpa (para o OBS)** e adicione uma **Captura de janela** no OBS. A janela não pode ficar minimizada.
+Para usar em uma live, clique no botão **Abrir janela limpa para o OBS** e adicione uma **Captura de janela** no OBS. A janela não pode ficar minimizada.
 
 ## Problemas comuns
 
 | Mensagem | O que fazer |
 |---|---|
 | A câmera está em uso | Feche scrcpy, DroidCam ou Vincular ao Windows |
-| Webcam ocupada | Pare a câmera virtual no OBS |
+| Webcam virtual ocupada | Pare a câmera virtual no OBS |
 | Celular não encontrado | Confira o cabo e a depuração USB |
 
 ## Limitações
 
-Os números das câmeras e as resoluções foram definidos para um Galaxy A54. Em outro aparelho, veja os valores com `scrcpy --list-camera-sizes` e ajuste `CAMERAS` e `QUALIDADES` em `camera_celular.py`.
+Os números das câmeras e as resoluções foram definidos para um Galaxy A54. Em outro aparelho, veja os valores com `scrcpy --list-camera-sizes` e ajuste `CAMERAS` e `QUALIDADES` em `captura.py`.
+
+## Código
+
+- `captura.py`: conexão com o celular, decodificação, ajustes de imagem e webcam virtual
+- `camera_celular.py`: interface
 
 ## Créditos
 
