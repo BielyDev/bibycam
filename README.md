@@ -11,7 +11,8 @@ Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca 
 - Zoom, lanterna, rotação e ajustes mudam ao vivo; câmera, qualidade e fps reabrem a câmera mantendo a última imagem
 - Saída pela OBS Virtual Camera, para Discord, Zoom etc.
 - Janela limpa para capturar no OBS
-- Visuais prontos (Live e Natural) e ajustes salvos automaticamente
+- Perfis: dois prontos (Live e Natural) e os que você criar, com câmera, qualidade, fps, rotação, zoom e imagem
+- Último estado salvo automaticamente
 
 ## Requisitos
 

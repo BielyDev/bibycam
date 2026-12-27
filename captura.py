@@ -21,6 +21,7 @@ from av.codec.hwaccel import HWAccel
 from av.video.reformatter import VideoReformatter
 
 CONFIG = Path(__file__).with_name("config.json")
+PERFIS = Path(__file__).with_name("perfis.json")
 SEM_JANELA = subprocess.CREATE_NO_WINDOW
 
 CAMERAS = {
@@ -48,21 +49,20 @@ ZOOM_PASSO = 1 + 1 / 16  # o servidor do scrcpy anda nestes passos
 ZOOM_MAX = 23  # passos; cerca de 4x
 PADRAO = dict(
     camera="Traseira aberta", qualidade="1440p 4:3", fps="30",
-    espelhar=True, girar="0", lanterna=False, webcam=True, zoom=0, **VISUAL_LIVE,
+    espelhar=True, girar="0", lanterna=False, webcam=True, zoom=0, perfil="Live", **VISUAL_LIVE,
 )
+# o que um perfil salvo guarda; lanterna e webcam ficam de fora de proposito
+CHAVES_PERFIL = ("camera", "qualidade", "fps", "girar", "espelhar", "zoom", *AJUSTES)
 
 
 def qualidades_da(camera):
     return [q for q in QUALIDADES if not (camera == "Frontal" and q.startswith("4K"))]
 
 
-def carregar_config():
+def validar(salvo):
+    """Completa com o padrao e corrige valores que nao servem."""
     cfg = dict(PADRAO)
-    try:
-        salvo = json.loads(CONFIG.read_text("utf-8"))
-        cfg.update({k: v for k, v in salvo.items() if k in PADRAO and type(v) is type(PADRAO[k])})
-    except (OSError, ValueError, AttributeError):
-        pass
+    cfg.update({k: v for k, v in salvo.items() if k in PADRAO and type(v) is type(PADRAO[k])})
     if cfg["camera"] not in CAMERAS:
         cfg["camera"] = PADRAO["camera"]
     if cfg["qualidade"] not in qualidades_da(cfg["camera"]):
@@ -72,7 +72,45 @@ def carregar_config():
     if cfg["girar"] not in ("0", "90", "180", "270"):
         cfg["girar"] = "0"
     cfg["zoom"] = min(max(cfg["zoom"], 0), ZOOM_MAX)
+    for nome, (_, minimo, maximo) in AJUSTES.items():
+        cfg[nome] = min(max(cfg[nome], minimo), maximo)
     return cfg
+
+
+def _ler(arquivo):
+    try:
+        dados = json.loads(arquivo.read_text("utf-8"))
+        if isinstance(dados, dict):
+            return dados
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        pass
+    try:  # guarda o arquivo estragado em vez de gravar por cima
+        arquivo.replace(arquivo.with_suffix(".estragado.json"))
+    except OSError:
+        pass
+    return {}
+
+
+def gravar(arquivo, dados):
+    """Grava em um arquivo temporario e troca, para nunca deixar pela metade."""
+    temporario = arquivo.with_suffix(".tmp")
+    temporario.write_text(json.dumps(dados, indent=2, ensure_ascii=False), "utf-8")
+    temporario.replace(arquivo)
+
+
+def carregar_config():
+    return validar(_ler(CONFIG))
+
+
+def carregar_perfis():
+    perfis = {}
+    for nome, dados in _ler(PERFIS).items():
+        if isinstance(dados, dict):
+            cfg = validar(dados)
+            perfis[nome] = {k: cfg[k] for k in CHAVES_PERFIL}
+    return perfis
 
 
 # ---------------------------------------------------------------- imagem

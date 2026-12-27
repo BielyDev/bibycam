@@ -1,6 +1,5 @@
 """Camera do Celular: interface."""
 import ctypes
-import json
 import sys
 
 import cv2
@@ -8,18 +7,20 @@ from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel,
-    QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton, QVBoxLayout, QWidget)
+    QAbstractButton, QApplication, QButtonGroup, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
+    QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton, QVBoxLayout, QWidget)
 
 from captura import (
-    AJUSTES, CAMERAS, CONFIG, QUALIDADES, VISUAL_LIVE, ZOOM_MAX, ZOOM_PASSO, Motor, Webcam,
-    carregar_config, qualidades_da, tamanho_saida)
+    AJUSTES, CAMERAS, CHAVES_PERFIL, CONFIG, PERFIS, QUALIDADES, VISUAL_LIVE, ZOOM_MAX,
+    ZOOM_PASSO, Motor, Webcam, carregar_config, carregar_perfis, gravar, qualidades_da,
+    tamanho_saida)
 
 FUNDO, LATERAL, CENTRO, REALCE = "#1e1f22", "#2b2d31", "#313338", "#404249"
 TEXTO, APAGADO, DESTAQUE = "#dbdee1", "#949ba4", "#5865f2"
 VERDE, AMARELO, VERMELHO = "#23a55a", "#f0b232", "#da373c"
 
-VISUAIS = {
+# perfis prontos: mudam so a imagem, nao a camera
+PRONTOS = {
     "Live": VISUAL_LIVE,
     "Natural": dict.fromkeys(AJUSTES, 0.0),
 }
@@ -28,7 +29,7 @@ ESTILO = f"""
 * {{ font-family: "Segoe UI"; font-size: 14px; color: {TEXTO}; }}
 QToolTip {{ background: #111214; color: {TEXTO}; border: none; padding: 6px 8px; }}
 #raiz, #centro {{ background: {CENTRO}; }}
-#lateral, #ajustes, #conteudo {{ background: {LATERAL}; }}
+#lateral, #ajustes, #conteudo, #lista, QDialog {{ background: {LATERAL}; }}
 #rodape {{ background: #232428; }}
 #titulo {{ font-size: 16px; font-weight: 600; color: #f2f3f5; }}
 #secao {{ font-size: 12px; font-weight: 700; color: {APAGADO}; }}
@@ -46,6 +47,19 @@ QToolTip {{ background: #111214; color: {TEXTO}; border: none; padding: 6px 8px;
 #redondo:hover {{ background: {REALCE}; }}
 #redondo:checked {{ background: #ffffff; }}
 #redondo:disabled {{ background: #2e3035; }}
+#secundario {{ background: transparent; border: none; border-radius: 6px; padding: 9px 14px; }}
+#secundario:hover {{ background: {REALCE}; }}
+#perigo {{ background: {VERMELHO}; color: #ffffff; border: none; border-radius: 6px;
+           padding: 9px 18px; font-weight: 600; }}
+#perigo:hover {{ background: #a12828; }}
+#erro {{ font-size: 12px; color: #fa777c; }}
+QLineEdit {{ background: {FUNDO}; border: 1px solid {FUNDO}; border-radius: 6px; padding: 9px 10px;
+             selection-background-color: {DESTAQUE}; }}
+QLineEdit:focus {{ border-color: {DESTAQUE}; }}
+QMenu {{ background: #111214; border: 1px solid {FUNDO}; padding: 6px; }}
+QMenu::item {{ padding: 8px 14px; border-radius: 4px; }}
+QMenu::item:selected {{ background: {DESTAQUE}; color: #ffffff; }}
+QMenu::separator {{ height: 1px; background: {REALCE}; margin: 4px 6px; }}
 #lupa {{ background: transparent; border: none; border-radius: 6px; }}
 #lupa:hover {{ background: {REALCE}; }}
 #desligar {{ background: {VERMELHO}; border: none; border-radius: 24px; }}
@@ -67,6 +81,9 @@ QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
 
 ICONES = {
+    "novo": '<path d="M12 5v14M5 12h14"/>',
+    "opcoes": '<path d="M5 12h.01M12 12h.01M19 12h.01"/>',
+    "perfil": '<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>',
     "menos": '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6"/>',
     "mais": '<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5M8 11h6M11 8v6"/>',
     "camera": '<path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/>',
@@ -261,11 +278,64 @@ class Seletor(QComboBox):
             p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
 
 
+class Dialogo(QDialog):
+    """Pergunta curta. Com `validar`, pede um nome; sem, so confirma."""
+
+    def __init__(self, pai, titulo, acao, texto="", valor="", validar=None):
+        super().__init__(pai)
+        self.validar = validar
+        self.setWindowTitle(titulo)
+        self.setFixedWidth(380)
+        d = QVBoxLayout(self)
+        d.setContentsMargins(20, 20, 20, 16)
+        d.setSpacing(10)
+        d.addWidget(rotulo(titulo, "titulo"))
+        if texto:
+            t = rotulo(texto, "apagado")
+            t.setWordWrap(True)
+            d.addWidget(t)
+        self.campo = QLineEdit(valor)
+        self.campo.setMaxLength(24)
+        self.campo.setPlaceholderText("Nome do perfil")
+        self.campo.setAccessibleName("Nome do perfil")
+        self.campo.selectAll()
+        self.erro = rotulo("", "erro")
+        self.campo.textChanged.connect(lambda _: self.erro.setText(""))
+        if validar:
+            d.addWidget(self.campo)
+            d.addWidget(self.erro)
+        linha = QHBoxLayout()
+        linha.addStretch()
+        cancelar = QPushButton("Cancelar", objectName="secundario")
+        cancelar.setAutoDefault(False)
+        cancelar.clicked.connect(self.reject)
+        ok = QPushButton(acao, objectName="primario" if validar else "perigo")
+        ok.setDefault(True)
+        ok.clicked.connect(self.confirmar)
+        linha.addWidget(cancelar)
+        linha.addWidget(ok)
+        d.addLayout(linha)
+        barra_escura(self)
+
+    def nome(self):
+        return " ".join(self.campo.text().split())
+
+    def confirmar(self):
+        erro = self.validar(self.nome()) if self.validar else ""
+        if erro:
+            self.erro.setText(erro)
+        else:
+            self.accept()
+
+
 class Janela(QWidget):
     def __init__(self, opcoes=None):
         super().__init__()
         self.opcoes = opcoes
         self.cfg = carregar_config()
+        self.perfis = carregar_perfis()
+        if self.cfg["perfil"] not in {**PRONTOS, **self.perfis}:
+            self.cfg["perfil"] = ""
         self.webcam = Webcam()
         self.webcam.ligar(self.cfg["webcam"])
         # motor: o pedido mais recente; no_ar: o que esta fornecendo imagem
@@ -301,16 +371,57 @@ class Janela(QWidget):
 
     # ---- montagem
 
-    def _item(self, texto, nome_icone, ao_clicar, grupo):
-        b = QPushButton("  " + texto)
-        b.setObjectName("item")
-        b.setCheckable(True)
-        b.setIcon(icone(nome_icone, APAGADO, "#ffffff"))
+    def _lupa(self, nome_icone, dica, ao_clicar=None):
+        b = QToolButton(objectName="lupa")
+        b.setFixedSize(30, 30)
         b.setIconSize(QSize(18, 18))
+        b.setIcon(icone(nome_icone, APAGADO))
+        b.setToolTip(dica)
+        b.setAccessibleName(dica)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b.clicked.connect(ao_clicar)
-        grupo.addButton(b)
+        b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        if ao_clicar:
+            b.clicked.connect(lambda: ao_clicar())
         return b
+
+    def montar_perfis(self):
+        """Refaz a lista da lateral."""
+        for b in self.b_perfis.values():
+            self.lista.removeWidget(b)
+            b.hide()
+            b.deleteLater()
+        self.b_perfis = {}
+        for i, nome in enumerate([*PRONTOS, *self.perfis]):
+            b = QPushButton(objectName="item")
+            b.setCheckable(True)
+            b.setIcon(icone("visual" if nome in PRONTOS else "perfil", APAGADO, "#ffffff"))
+            b.setIconSize(QSize(18, 18))
+            b.setMinimumHeight(38)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+            b.clicked.connect(lambda _=0, n=nome: self.aplicar_perfil(n))
+            if nome in self.perfis:
+                dentro = QHBoxLayout(b)
+                dentro.setContentsMargins(0, 0, 4, 0)
+                dentro.addStretch()
+                mais = self._lupa("opcoes", f"Opções de {nome}")
+                mais.clicked.connect(lambda _=0, n=nome, m=mais: self.menu_perfil(n).popup(
+                    m.mapToGlobal(m.rect().bottomLeft())))
+                dentro.addWidget(mais)
+                b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+                b.customContextMenuRequested.connect(
+                    lambda p, n=nome, o=b: self.menu_perfil(n).popup(o.mapToGlobal(p)))
+            self.b_perfis[nome] = b
+            self.lista.insertWidget(i, b)
+
+    def menu_perfil(self, nome):
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.addAction("Salvar ajustes atuais aqui", lambda: self.guardar_perfil(nome))
+        menu.addAction("Renomear", lambda: self.renomear_perfil(nome))
+        menu.addSeparator()
+        menu.addAction("Excluir", lambda: self.excluir_perfil(nome))
+        return menu
 
     def _lateral(self):
         w = QFrame(objectName="lateral")
@@ -324,27 +435,25 @@ class Janela(QWidget):
         titulo.setContentsMargins(8, 0, 0, 14)
         cima.addWidget(titulo)
 
-        def secao(texto):
-            s = rotulo(texto, "secao")
-            s.setContentsMargins(8, 6, 0, 4)
-            cima.addWidget(s)
+        topo = QHBoxLayout()
+        topo.setContentsMargins(8, 0, 2, 4)
+        topo.addWidget(rotulo("PERFIS", "secao"))
+        topo.addStretch()
+        topo.addWidget(self._lupa("novo", "Salvar os ajustes atuais como novo perfil", self.novo_perfil))
+        cima.addLayout(topo)
 
-        secao("CÂMERAS")
-        self.grupo_cameras = QButtonGroup(self)
-        self.b_cameras = {}
-        for nome in CAMERAS:
-            b = self._item(nome, "camera", lambda _=0, n=nome: self.trocar_camera(n), self.grupo_cameras)
-            self.b_cameras[nome] = b
-            cima.addWidget(b)
-        cima.addSpacing(12)
-        secao("VISUAIS")
-        self.grupo_visuais = QButtonGroup(self)
-        self.b_visuais = {}
-        for nome in VISUAIS:
-            b = self._item(nome, "visual", lambda _=0, n=nome: self.aplicar_visual(n), self.grupo_visuais)
-            self.b_visuais[nome] = b
-            cima.addWidget(b)
-        cima.addStretch()
+        rolagem = QScrollArea()
+        rolagem.setWidgetResizable(True)
+        rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        lista = QWidget(objectName="lista")
+        rolagem.setWidget(lista)
+        self.lista = QVBoxLayout(lista)
+        self.lista.setContentsMargins(0, 0, 0, 0)
+        self.lista.setSpacing(3)
+        self.lista.addStretch()
+        self.b_perfis = {}
+        self.montar_perfis()
+        cima.addWidget(rolagem, 1)
         fora.addLayout(cima, 1)
 
         rodape = QFrame(objectName="rodape")
@@ -382,6 +491,18 @@ class Janela(QWidget):
         c = QVBoxLayout(w)
         c.setContentsMargins(16, 16, 16, 16)
         c.setSpacing(12)
+        topo = QHBoxLayout()
+        self.c_camera = Seletor()
+        self.c_camera.setAccessibleName("Câmera")
+        self.c_camera.setFixedWidth(230)
+        for nome in CAMERAS:
+            self.c_camera.addItem(icone("camera", TEXTO), nome)
+        self.c_camera.setIconSize(QSize(18, 18))
+        self.c_camera.activated.connect(lambda _: self.trocar_camera(self.c_camera.currentText()))
+        topo.addWidget(self.c_camera)
+        topo.addStretch()
+        c.addLayout(topo)
+
         self.video = Video(raio=10)
         self.video.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         c.addWidget(self.video, 1)
@@ -411,14 +532,8 @@ class Janela(QWidget):
         self.s_zoom.setMinimumWidth(260)
         self.s_zoom.valueChanged.connect(lambda v: self.mudar("zoom", v))
         for nome, dica, passo in (("menos", "Diminuir zoom", -1), ("mais", "Aumentar zoom", 1)):
-            b = QToolButton(objectName="lupa")
-            b.setFixedSize(30, 30)
-            b.setIconSize(QSize(18, 18))
-            b.setIcon(icone(nome, APAGADO))
-            b.setToolTip(dica)
-            b.setAccessibleName(dica)
+            b = self._lupa(nome, dica)
             b.setAutoRepeat(True)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=0, p=passo: self.s_zoom.setValue(self.s_zoom.value() + p))
             zoom.addWidget(b)
             if passo < 0:
@@ -515,7 +630,7 @@ class Janela(QWidget):
     def sincronizar(self):
         """Leva a configuracao atual para os controles, sem disparar mudancas."""
         c = self.cfg
-        self.b_cameras[c["camera"]].setChecked(True)
+        self.c_camera.setCurrentText(c["camera"])
         self.c_qualidade.clear()
         self.c_qualidade.addItems(qualidades_da(c["camera"]))
         self.c_qualidade.setCurrentText(c["qualidade"])
@@ -535,10 +650,13 @@ class Janela(QWidget):
             barra.setValue(round(c[nome] * 100))
             barra.blockSignals(False)
             self.valores[nome].setText(f"{c[nome]:+.2f}" if c[nome] else "0")
-        self.grupo_visuais.setExclusive(False)
-        for nome, valores in VISUAIS.items():
-            self.b_visuais[nome].setChecked(all(abs(c[k] - v) < 0.005 for k, v in valores.items()))
-        self.grupo_visuais.setExclusive(True)
+        for nome, b in self.b_perfis.items():
+            ativo = nome == c["perfil"]
+            mudado = ativo and self.perfil_mudou(nome)
+            b.setChecked(ativo)
+            b.setText(f"  {nome}" + (" *" if mudado else ""))
+            b.setToolTip("Tem ajustes que ainda não foram salvos no perfil" if mudado and nome in self.perfis
+                         else "Ajustes diferentes do perfil original" if mudado else "")
 
     def mudar(self, nome, valor, reiniciar=False):
         self.mudar_varios({nome: valor}, reiniciar)
@@ -571,15 +689,65 @@ class Janela(QWidget):
             novo["qualidade"] = "1440p 16:9"
         self.mudar_varios(novo, True)
 
-    def aplicar_visual(self, nome):
-        self.mudar_varios(dict(VISUAIS[nome]))
+    # ---- perfis
+
+    def perfil_mudou(self, nome):
+        valores = PRONTOS.get(nome) or self.perfis[nome]
+        return any(abs(self.cfg[k] - v) > 0.005 if isinstance(v, float) else self.cfg[k] != v
+                   for k, v in valores.items())
+
+    def aplicar_perfil(self, nome):
+        valores = dict(PRONTOS.get(nome) or self.perfis[nome])
+        reabre = any(k in valores and valores[k] != self.cfg[k] for k in ("camera", "qualidade", "fps"))
+        self.mudar_varios({**valores, "perfil": nome}, reabre)
+
+    def erro_no_nome(self, nome, atual=None):
+        usados = {n.casefold() for n in (*PRONTOS, *self.perfis) if n != atual}
+        if not nome:
+            return "Digite um nome."
+        return "Já existe um perfil com esse nome." if nome.casefold() in usados else ""
+
+    def novo_perfil(self):
+        d = Dialogo(self, "Novo perfil", "Salvar",
+                    "Guarda a câmera, qualidade, fps, rotação, zoom e ajustes de imagem atuais.",
+                    validar=self.erro_no_nome)
+        if d.exec():
+            self.guardar_perfil(d.nome())
+
+    def guardar_perfil(self, nome):
+        self.gravar_perfis({**self.perfis, nome: {k: self.cfg[k] for k in CHAVES_PERFIL}}, nome)
+
+    def renomear_perfil(self, nome):
+        d = Dialogo(self, "Renomear perfil", "Salvar", valor=nome,
+                    validar=lambda n: self.erro_no_nome(n, nome))
+        if d.exec():
+            novos = {d.nome() if n == nome else n: v for n, v in self.perfis.items()}
+            self.gravar_perfis(novos, d.nome() if self.cfg["perfil"] == nome else self.cfg["perfil"])
+
+    def excluir_perfil(self, nome):
+        if Dialogo(self, f"Excluir “{nome}”?", "Excluir",
+                   "O perfil será apagado. A imagem atual não muda.").exec():
+            novos = {n: v for n, v in self.perfis.items() if n != nome}
+            self.gravar_perfis(novos, "" if self.cfg["perfil"] == nome else self.cfg["perfil"])
+
+    def gravar_perfis(self, novos, ativo):
+        try:
+            gravar(PERFIS, novos)
+        except OSError as e:
+            QMessageBox.warning(self, "Câmera do Celular", f"Não consegui salvar os perfis: {e}")
+            return
+        self.perfis = novos
+        self.cfg["perfil"] = ativo
+        self.montar_perfis()
+        self.sincronizar()
+        self.salvar_depois.start()
 
     def girar(self):
         self.mudar("girar", str((int(self.cfg["girar"]) + 90) % 360))
 
     def salvar(self):
         try:
-            CONFIG.write_text(json.dumps(self.cfg, indent=2, ensure_ascii=False), "utf-8")
+            gravar(CONFIG, self.cfg)
         except OSError:
             self.l_detalhe.setText("Não consegui salvar os ajustes")
 
