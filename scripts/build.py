@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Build the Windows package: dist/BiByCam-<version>-win64.zip.
+"""Build the Windows package: dist/BiByCam-Windows.zip.
 
 Needs scrcpy installed and, in the Python that runs this file:
     pip install -r requirements.txt pyinstaller
@@ -77,7 +77,7 @@ def main():
         unused.unlink()
     add_scrcpy(folder / "_internal/scrcpy")
     add_licenses(folder / "licenses")
-    print(shutil.make_archive(str(dist / f"{NAME}-{VERSION}-win64"), "zip", dist, NAME))
+    print(shutil.make_archive(str(dist / f"{NAME}-Windows"), "zip", dist, NAME))
 
 
 if __name__ == "__main__":
