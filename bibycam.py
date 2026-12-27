@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPa
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QColorDialog, QComboBox, QDialog, QFrame, QHBoxLayout,
-    QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
+    QLabel, QLineEdit, QListView, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QToolButton, QVBoxLayout, QWidget)
 
 import border
@@ -254,6 +254,10 @@ class Slider(QSlider):
 
 
 class Picker(QComboBox):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setView(QListView())  # the default view ignores the item style
+
     def wheelEvent(self, e):
         e.ignore()
 

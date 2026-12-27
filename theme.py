@@ -175,12 +175,16 @@ QMenu::item {{ padding: 8px 14px; border-radius: 4px; color: {C.menu_text}; }}
 QMenu::item:selected {{ background: {C.menu_selected}; color: {C.menu_selected_text}; }}
 QMenu::item:disabled {{ color: {C.disabled}; background: transparent; }}
 QMenu::separator {{ height: 1px; background: {C.divider}; margin: 4px 6px; }}
-QComboBox {{ background: {C.field}; color: {C.field_text}; border: none; border-radius: {C.radius}px;
+QComboBox {{ combobox-popup: 0; background: {C.field}; color: {C.field_text}; border: none;
+             border-radius: {C.radius}px;
              padding: 8px 10px; }}
 QComboBox:focus {{ border: 2px solid {C.focus}; padding: 6px 8px; }}
 QComboBox::drop-down {{ border: none; width: 0; }}
-QComboBox QAbstractItemView {{ background: {C.field}; color: {C.field_text}; border: none; outline: none;
-    padding: 4px; selection-background-color: {C.selected}; selection-color: {C.selected_text}; }}
+QComboBox QAbstractItemView {{ background: {C.field}; color: {C.field_text}; outline: none;
+    border: 1px solid {C.muted}; }}
+QComboBox QAbstractItemView::item {{ min-height: 32px; padding: 0 8px; border: none; }}
+QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {{
+    background: {C.selected}; color: {C.selected_text}; }}
 QScrollArea {{ border: none; background: {C.panel}; }}
 #sidebar QScrollArea {{ background: {C.sidebar}; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; }}
