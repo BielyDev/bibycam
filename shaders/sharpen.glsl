@@ -1,5 +1,6 @@
 // Sharpen
 // Category: Enhance
+// Order: 20
 uniform float strength; // Strength [0, 2] = 0.6
 uniform float radius; // Radius [0.5, 3] = 1
 

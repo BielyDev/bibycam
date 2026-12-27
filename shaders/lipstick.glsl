@@ -1,5 +1,6 @@
 // Lipstick
 // Category: Face
+// Order: 30
 uniform vec3 tint; // Color = #b3123f
 uniform float strength; // Strength [0, 1] = 0.6
 uniform float shine; // Shine [0, 1] = 0.25

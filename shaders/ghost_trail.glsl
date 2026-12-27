@@ -1,5 +1,6 @@
 // Ghost Trail
 // Category: Fun
+// Order: 50
 uniform float trail; // Trail [0, 1] = 0.7
 
 void mainImage(out vec4 fragColor, in vec2 p) {

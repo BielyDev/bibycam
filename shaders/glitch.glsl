@@ -1,5 +1,6 @@
 // Glitch
 // Category: Fun
+// Order: 40
 uniform float strength; // Strength [0, 1] = 0.5
 uniform float frequency; // Frequency [0, 1] = 0.5
 

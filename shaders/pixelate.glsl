@@ -1,5 +1,6 @@
 // Pixelate
 // Category: Retro
+// Order: 30
 uniform float size; // Pixel size [2, 40] = 8
 uniform float tones; // Levels per color [2, 32] = 32
 

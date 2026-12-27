@@ -1,5 +1,6 @@
 // Comic Book
 // Category: Fun
+// Order: 30
 uniform float outline; // Outline [0, 1] = 0.7
 uniform float dots; // Dots [0, 1] = 0.35
 uniform float colors; // Color levels [2, 10] = 5

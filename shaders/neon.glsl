@@ -1,5 +1,6 @@
 // Neon
 // Category: Fun
+// Order: 20
 uniform float strength; // Strength [0, 1] = 0.9
 uniform float speed; // Speed [0, 2] = 0.4
 uniform float thickness; // Thickness [0.5, 4] = 1.5

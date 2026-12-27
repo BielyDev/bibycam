@@ -1,5 +1,6 @@
 // Dizzy Stars
 // Category: Funny Face
+// Order: 30
 uniform vec3 tint; // Color = #ffd83d
 uniform float amount; // Amount [1, 10] = 6
 uniform float speed; // Speed [0, 3] = 1

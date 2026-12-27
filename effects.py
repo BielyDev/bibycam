@@ -23,8 +23,8 @@ from face import FaceTracker, mask_size
 from i18n import tr
 
 FOLDER = Path(__file__).with_name("shaders")
-# menu order; shaders may use any other name
-CATEGORIES = ("Enhance", "Face", "Funny Face", "Fun", "Color", "Light and Lens", "Retro")
+# menu order, always from the most technical to the silliest; shaders may use any other name
+CATEGORIES = ("Enhance", "Color", "Light and Lens", "Face", "Retro", "Fun", "Funny Face")
 OTHER = "Other"
 # what a shader receives when there is no face
 NO_FACE = {"iFacePresence": 0.0, "iFaceWidth": 0.0, "iFaceCenter": (0.0,) * 3, "iEyes": (0.0,) * 4,
@@ -70,6 +70,7 @@ _NUM = r"\s*(-?\d*\.?\d+)\s*"
 _UNIFORM = re.compile(r"^[ \t]*uniform[ \t]+(float|vec3)[ \t]+(\w+)[ \t]*;[ \t]*(?://[ \t]*(.*))?$", re.M)
 _COLOR = re.compile(r"^(.*?)\s*=\s*(#[0-9a-fA-F]{6})$")
 _CATEGORY = re.compile(r"^[ \t]*//[ \t]*category[ \t]*:[ \t]*(\S.*?)[ \t]*$", re.M | re.I)
+_ORDER = re.compile(r"^[ \t]*//[ \t]*order[ \t]*:[ \t]*(\d{1,6})[ \t]*$", re.M | re.I)
 _DETAIL = re.compile(rf"^(.*?)\s*\[{_NUM},{_NUM}\]\s*(?:={_NUM})?$")
 
 
@@ -88,13 +89,15 @@ class Shader:
     file: str
     name: str
     category: str
+    order: float  # position in the category: the most technical first
     controls: tuple
     code: str
 
 
 def parse(file, code):
-    category = _CATEGORY.search(code)
-    title = re.match(r"\s*//[ \t]*(\S.*)", _CATEGORY.sub("", code, count=1))
+    category, order = _CATEGORY.search(code), _ORDER.search(code)
+    header = _ORDER.sub("", _CATEGORY.sub("", code, count=1), count=1)
+    title = re.match(r"\s*//[ \t]*(\S.*)", header)
     name = title.group(1).strip()[:32] if title else Path(file).stem.replace("_", " ").capitalize()
     controls = []
     for kind, var, comment in _UNIFORM.findall(code):
@@ -109,7 +112,8 @@ def parse(file, code):
             a, b = 0.0, 1.0
         p = float(p) if p is not None else (a + b) / 2
         controls.append(Control(var, text or var, a, b, min(max(p, a), b)))
-    return Shader(file, name, category[1][:32] if category else OTHER, tuple(controls), code)
+    return Shader(file, name, category[1][:32] if category else OTHER,
+                  float(order[1]) if order else float("inf"), tuple(controls), code)
 
 
 _loaded = {}
@@ -129,7 +133,7 @@ def read(file):
 
 def list_all():
     shaders = [read(p.name) for p in FOLDER.glob("*.glsl")]
-    return sorted((s for s in shaders if s), key=lambda s: s.name.casefold())
+    return sorted((s for s in shaders if s), key=lambda s: (s.order, s.name.casefold()))
 
 
 def by_category():

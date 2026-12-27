@@ -1,5 +1,6 @@
 // Whiten Teeth
 // Category: Face
+// Order: 20
 // Only acts with the mouth open, on what is light and not red (so not on the tongue or gums).
 uniform float strength; // Strength [0, 1] = 0.5
 uniform float brightness; // Brightness [0, 1] = 0.3

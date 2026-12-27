@@ -1,5 +1,6 @@
 // Underwater
 // Category: Fun
+// Order: 60
 uniform float waves; // Waves [0, 1] = 0.5
 uniform float speed; // Speed [0, 3] = 1
 uniform float tone; // Water color [0, 1] = 0.4

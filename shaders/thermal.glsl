@@ -1,5 +1,6 @@
 // Thermal Camera
 // Category: Fun
+// Order: 10
 uniform float strength; // Strength [0, 1] = 1
 uniform float contrast; // Contrast [0.5, 2] = 1.2
 

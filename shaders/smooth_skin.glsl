@@ -1,5 +1,6 @@
 // Smooth Skin
 // Category: Face
+// Order: 10
 // Softens spots and pores while keeping edges. Eyes, brows, lips and hair are left out.
 uniform float strength; // Strength [0, 1] = 0.7
 uniform float texture_kept; // Natural texture [0, 1] = 0.3

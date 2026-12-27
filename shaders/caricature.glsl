@@ -1,5 +1,6 @@
 // Caricature
 // Category: Funny Face
+// Order: 10
 // Negative values shrink.
 uniform float eyes; // Eyes [-1, 1] = 0.6
 uniform float mouth; // Mouth [-1, 1] = 0.4

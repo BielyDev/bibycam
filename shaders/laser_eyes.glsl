@@ -1,5 +1,6 @@
 // Laser Eyes
 // Category: Funny Face
+// Order: 20
 uniform vec3 tint; // Color = #ff2020
 uniform float thickness; // Thickness [0.2, 2] = 1
 uniform float spread; // Spread [0, 1] = 0.35

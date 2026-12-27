@@ -1,5 +1,6 @@
 // Noise Reduction
 // Category: Enhance
+// Order: 10
 // Blends with previous frames where the image is still and slightly smooths the rest.
 uniform float strength; // Strength [0, 1] = 0.6
 uniform float tolerance; // Motion tolerance [0, 1] = 0.35

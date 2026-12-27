@@ -1,5 +1,6 @@
 // Kaleidoscope
 // Category: Fun
+// Order: 80
 uniform float slices; // Slices [3, 16] = 6
 uniform float speed; // Speed [-1, 1] = 0.15
 uniform float zoom; // Zoom [0.5, 3] = 1

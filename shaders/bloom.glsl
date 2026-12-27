@@ -1,5 +1,6 @@
 // Bloom
 // Category: Light and Lens
+// Order: 20
 uniform float strength; // Strength [0, 2] = 0.7
 uniform float threshold; // Threshold [0, 1] = 0.55
 uniform float size; // Size [0.01, 0.15] = 0.05

@@ -67,7 +67,8 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }
 ```
 
-- `// Category:` picks the group in the **+** menu. The app uses Enhance, Face, Funny Face, Fun, Color, Light and Lens and Retro, but any other name creates a new group. Without this line, the effect goes to Other.
+- `// Category:` picks the group in the **+** menu. The app uses Enhance, Color, Light and Lens, Face, Retro, Fun and Funny Face, from the most technical to the silliest, but any other name creates a new group. Without this line, the effect goes to Other.
+- `// Order:` is the position in the group, also from the most technical to the silliest. The existing effects use 10, 20, 30..., so there is room in between. Without this line, the effect goes to the end.
 - Each `uniform float` becomes a control. The comment sets its name, minimum, maximum and default value.
 - `uniform vec3 tint; // Color = #ff8800` becomes a color picker.
 - `iChannel0` is the camera image, with the previous effects in the list already applied.

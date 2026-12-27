@@ -1,5 +1,6 @@
 // Mirror
 // Category: Fun
+// Order: 70
 uniform float side; // Side [0, 1] = 0
 uniform float follow; // Follow the face [0, 1] = 1
 

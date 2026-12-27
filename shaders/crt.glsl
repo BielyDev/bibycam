@@ -1,5 +1,6 @@
 // CRT
 // Category: Retro
+// Order: 20
 uniform float curvature; // Curvature [0, 1] = 0.3
 uniform float scanlines; // Scanlines [0, 1] = 0.4
 uniform float line_count; // Line count [120, 540] = 270

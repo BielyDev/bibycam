@@ -1,5 +1,6 @@
 // Chromatic Aberration
 // Category: Light and Lens
+// Order: 30
 uniform float strength; // Strength [0, 1] = 0.3
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {

@@ -1,5 +1,6 @@
 // Rainbow Mouth
 // Category: Funny Face
+// Order: 40
 // Open your mouth.
 uniform float strength; // Strength [0, 1] = 0.9
 uniform float speed; // Speed [0, 3] = 1
