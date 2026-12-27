@@ -57,7 +57,7 @@ Save a `.glsl` file in the `shaders` folder and add it with the **+** in **EFFEC
 
 ```glsl
 // Name shown in the panel
-// Category: Color
+// Category: Colors
 uniform float strength; // Strength [0, 1] = 0.5
 
 void mainImage(out vec4 fragColor, in vec2 fragCoord) {
@@ -67,7 +67,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 }
 ```
 
-- `// Category:` picks the group in the **+** menu. The app uses Enhance, Color, Light and Lens, Face, Retro, Fun and Funny Face, from the most technical to the silliest, but any other name creates a new group. Without this line, the effect goes to Other.
+- `// Category:` picks the group in the **+** menu. The app uses Enhance, Colors, Light and Lens, Face, Retro, Fun and Funny Face, from the most technical to the silliest, but any other name creates a new group. Without this line, the effect goes to Other.
 - `// Order:` is the position in the group, also from the most technical to the silliest. The existing effects use 10, 20, 30..., so there is room in between. Without this line, the effect goes to the end.
 - Each `uniform float` becomes a control. The comment sets its name, minimum, maximum and default value.
 - `uniform vec3 tint; // Color = #ff8800` becomes a color picker.

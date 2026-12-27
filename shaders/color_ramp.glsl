@@ -1,5 +1,5 @@
 // Color Ramp
-// Category: Color
+// Category: Colors
 // Order: 10
 // Replaces the colors with a gradient, based on the brightness of each pixel.
 uniform float strength; // Strength [0, 1] = 1

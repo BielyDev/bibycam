@@ -24,7 +24,7 @@ from i18n import tr
 
 FOLDER = Path(__file__).with_name("shaders")
 # menu order, always from the most technical to the silliest; shaders may use any other name
-CATEGORIES = ("Enhance", "Color", "Light and Lens", "Face", "Retro", "Fun", "Funny Face")
+CATEGORIES = ("Enhance", "Colors", "Light and Lens", "Face", "Retro", "Fun", "Funny Face")
 OTHER = "Other"
 # what a shader receives when there is no face
 NO_FACE = {"iFacePresence": 0.0, "iFaceWidth": 0.0, "iFaceCenter": (0.0,) * 3, "iEyes": (0.0,) * 4,

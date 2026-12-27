@@ -21,6 +21,7 @@ _DARK = dict(
     round_selected="#ffffff", round_selected_icon="#171923", round_disabled="#262936",
     disabled="#5d647a", hover="#383d50",
     track="#4a5066", fill="#4f6fdc", handle="#ffffff", handle_border="", switch_off="#7f879b",
+    switch_on="#23a55a", switch_on_knob="#ffffff", virtual_on="#23a55a",
     divider="#353a4b", scroll="#171923", focus="#6cb6ff",
     menu="#10121a", menu_text="#dde1ec", menu_border="#171923", menu_selected="#4f6fdc",
     menu_selected_text="#ffffff",
@@ -46,6 +47,7 @@ THEMES = {
         "round_hover": "#543840", "round_icon": "#FFE2CE", "round_selected": "#FFA578",
         "round_selected_icon": "#371B25", "round_disabled": "#382B30", "disabled": "#93777F",
         "hover": "#543840", "track": "#71515B", "fill": "#FFA578", "handle": "#FFF0DB",
+        "switch_on": "#FFA578", "switch_on_knob": "#371B25", "virtual_on": "#FFA578",
         "switch_off": "#987F87", "divider": "#503B43", "scroll": "#77555E", "focus": "#FFC39D",
         "menu": "#23191D", "menu_text": "#FFF4EC", "menu_border": "#533943", "menu_selected": "#FFA578",
         "menu_selected_text": "#371B25", "video": "#171316", "video_text": "#FFF4EC",
@@ -106,6 +108,7 @@ THEMES = {
         "menu": "#d9cead", "menu_text": "#344568", "menu_border": "#344568", "menu_selected": "#344568",
         "menu_selected_text": "#f3ecd6",
         "video": "#17132b", "video_border": "#d9cead", "video_text": "#f3ecd6", "video_muted": "#b9c3d8",
+        "switch_on": "#2f8f57", "virtual_on": "#2f8f57",
         "green": "#2f8f57", "red": "#b8373f", "red_hover": "#93272e", "power_on": "#2f7d4d",
         "power_on_hover": "#24633c", "idle": "#9aa3b5", "link": "#cfe0ff",
     },
@@ -197,7 +200,7 @@ QDialog #secondary {{ color: {C.card_text}; }}
          border-radius: {C.radius + 2}px; }}
 #virtual {{ background: {C.card if C.cards else C.inner}; border: {line} {C.virtual_border};
             border-radius: 10px; }}
-#virtual[active="true"] {{ border-color: {C.green}; }}
+#virtual[active="true"] {{ border-color: {C.virtual_on}; }}
 #fold {{ text-align: {"center" if C.cards else "left"}; background: {C.fold}; border: none;
          border-radius: {C.radius}px; padding: {"8px" if C.cards else "6px 4px"};
          font-size: 12px; font-weight: {max(C.bold, 700)}; color: {C.fold_text}; }}

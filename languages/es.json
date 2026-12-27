@@ -191,7 +191,6 @@
   "Motion tolerance": "Tolerancia al movimiento",
   "Bright area": "Área clara",
   "Enhance": "Mejora de imagen",
-  "Color": "Colores",
   "Light and Lens": "Luz y lente",
   "Retro": "Retro",
   "Other": "Otros",
@@ -246,5 +245,7 @@
   "Could not record: {error}": "No se pudo grabar: {error}",
   "Saving...": "Guardando...",
   "Preparing...": "Preparando...",
-  "Apricot": "Albaricoque"
+  "Apricot": "Albaricoque",
+  "Color": "Color",
+  "Colors": "Colores"
 }

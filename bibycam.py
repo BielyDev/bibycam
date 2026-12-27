@@ -220,10 +220,10 @@ class Switch(QAbstractButton):
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setPen(QPen(QColor(C.focus), 2) if self.hasFocus() else Qt.PenStyle.NoPen)
-            p.setBrush(QColor(C.green if self.isChecked() else C.switch_off))
+            p.setBrush(QColor(C.switch_on if self.isChecked() else C.switch_off))
             p.drawRoundedRect(QRectF(1, 1, 38, 22), 11, 11)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor("#ffffff"))
+            p.setBrush(QColor(C.switch_on_knob if self.isChecked() else "#ffffff"))
             p.drawEllipse(QRectF(20 if self.isChecked() else 4, 4, 16, 16))
 
 
