@@ -106,7 +106,7 @@ def app_icon():
 
 
 def media_folder(kind):
-    """Windows' own folder for "Pictures" or "Movies", even if it was moved."""
+    """BiByCam folder inside Windows' own "Pictures", "Movies" or "Documents", even if they were moved."""
     place = QStandardPaths.writableLocation(getattr(QStandardPaths.StandardLocation, f"{kind}Location"))
     return Path(place) / NAME
 
@@ -586,6 +586,8 @@ class SettingsDialog(QDialog):
         self._button(tr("Videos folder"), tr("Open"), lambda: open_media_folder("Movies"))
 
         self._group(tr("ABOUT"))
+        self._button(tr("My effects"), tr("Open"), main.open_my_effects,
+                     tr("Effects you create or download. Updates do not touch them."))
         self._button(tr("Shaders folder"), tr("Open"), main.open_folder)
         self._button(f"{NAME} {VERSION}", tr("Website"), lambda: QDesktopServices.openUrl(QUrl(WEBSITE)),
                      tr("Free and open source, GPL v3 or later."))
@@ -1281,8 +1283,12 @@ class MainWindow(QWidget):
                 group.addAction(tr(shader.name), lambda s=shader: self.change(
                     "effects", [*self.cfg["effects"], effects.new(s)]))
         menu.addSeparator()
-        menu.addAction(tr("Open shaders folder"), self.open_folder)
+        menu.addAction(tr("Open my effects folder"), self.open_my_effects)
         return menu
+
+    def open_my_effects(self):
+        effects.USER_FOLDER.mkdir(parents=True, exist_ok=True)
+        os.startfile(effects.USER_FOLDER)
 
     def open_folder(self):
         effects.FOLDER.mkdir(exist_ok=True)
@@ -1720,6 +1726,7 @@ def main():
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setWindowIcon(app_icon())
+    effects.USER_FOLDER = media_folder("Documents") / "Effects"
     window = MainWindow()
     window.show()
     sys.exit(app.exec())

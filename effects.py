@@ -19,10 +19,11 @@ import moderngl
 import numpy as np
 
 from border import rgb, valid_color
-from face import FaceTracker, mask_size
+from face import FaceTracker, flat_mesh, mask_size
 from i18n import tr
 
 FOLDER = Path(__file__).with_name("shaders")
+USER_FOLDER = None  # effects of the person using the app, kept outside of it
 # menu order, always from the most technical to the silliest; shaders may use any other name
 CATEGORIES = ("Enhance", "Colors", "Light and Lens", "Face", "Retro", "Fun", "Funny Face")
 OTHER = "Other"
@@ -42,10 +43,24 @@ uniform sampler2D source;
 in vec2 uv;
 out vec4 color;
 void main() { color = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).bgr, 1.0); }"""
+# Draws the face mesh with its flat position as the color.
+MESH_VERTEX_SHADER = """#version 330
+in vec3 position;
+in vec2 flat_position;
+out vec2 uv;
+void main() {
+    uv = flat_position;
+    gl_Position = vec4(position, 1.0);
+}"""
+MESH_SHADER = """#version 330
+in vec2 uv;
+out vec4 color;
+void main() { color = vec4(uv, 1.0, 1.0); }"""
 SHADER_HEADER = """#version 330
 uniform sampler2D iChannel0;  // image
 uniform sampler2D iPrevious;  // this effect's result on the previous frame
 uniform sampler2D iFace;  // face areas: skin, lips, inside of the mouth, eyes
+uniform sampler2D iFaceMap;  // x, y on the face opened flat; z is 1 on the face
 uniform float iFacePresence;  // 0 without a face, 1 with one, in between while it fades
 uniform float iFaceWidth;  // in pixels
 uniform vec3 iFaceCenter;  // x, y, tilt in radians
@@ -122,6 +137,8 @@ _loaded = {}
 def read(file):
     """Read a shader, re-reading only when the file changes. None if it does not exist."""
     path = FOLDER / file
+    if USER_FOLDER and not path.exists():
+        path = USER_FOLDER / file
     try:
         stamp = path.stat().st_mtime_ns
         if file not in _loaded or _loaded[file][0] != stamp:
@@ -132,7 +149,8 @@ def read(file):
 
 
 def list_all():
-    shaders = [read(p.name) for p in FOLDER.glob("*.glsl")]
+    names = {p.name for folder in (FOLDER, USER_FOLDER) if folder for p in folder.glob("*.glsl")}
+    shaders = [read(name) for name in names]
     return sorted((s for s in shaders if s), key=lambda s: (s.order, s.name.casefold()))
 
 
@@ -216,7 +234,7 @@ class Renderer:
 
     def _uses_face(self, file):
         prog = self.programs.get(file, (None, None))[1]
-        return bool(prog) and any(name in prog for name in ("iFace", *NO_FACE))
+        return bool(prog) and any(name in prog for name in ("iFace", "iFaceMap", *NO_FACE))
 
     def find_face(self, img, items):
         """(mask, shader values) for apply(). May run in another thread, ahead of the frame being drawn."""
@@ -258,6 +276,7 @@ class Renderer:
         self.face_texture.repeat_x = self.face_texture.repeat_y = False
         self.face_texture.write(bytes(self.face_texture.width * self.face_texture.height * 4))
         self.face_drawn = False
+        self.face_map = None  # only created if an effect uses it
         self.swap = [self._texture(), self._texture()]
         self.final = self._texture("f1")
         self.buffer = np.empty((size[1], size[0], 4), np.uint8)
@@ -269,6 +288,9 @@ class Renderer:
                 t.release()
             self.input_texture.release()
             self.face_texture.release()
+            if self.face_map:
+                for part in self.face_map:
+                    part.release()
         self.history, self.size = {}, None
 
     def _program(self, file, check):
@@ -300,6 +322,29 @@ class Renderer:
         self.programs[file] = shader, prog, vao
         return prog, vao
 
+    def _draw_map(self, vertices):
+        """Draw where each pixel is on the flat face, so effects can paint on the skin."""
+        if not self.face_map:
+            texture, depth = self.ctx.texture(self.size, 4, dtype="f2"), self.ctx.depth_renderbuffer(self.size)
+            texture.filter = moderngl.NEAREST, moderngl.NEAREST
+            target = self.ctx.framebuffer([texture], depth)
+            flat, triangles = flat_mesh()
+            program = self.ctx.program(vertex_shader=MESH_VERTEX_SHADER, fragment_shader=MESH_SHADER)
+            moving = self.ctx.buffer(reserve=len(flat) * 12, dynamic=True)
+            still, order = self.ctx.buffer(flat.tobytes()), self.ctx.buffer(triangles.tobytes())
+            mesh = self.ctx.vertex_array(
+                program, [(moving, "3f", "position"), (still, "2f", "flat_position")], order)
+            self.face_map = mesh, target, texture, depth, moving, still, order, program
+        mesh, target, texture, _, moving, *_ = self.face_map
+        target.use()
+        target.clear()
+        if vertices is not None:
+            moving.write(vertices.tobytes())
+            self.ctx.enable(moderngl.DEPTH_TEST)
+            mesh.render(moderngl.TRIANGLES)
+            self.ctx.disable(moderngl.DEPTH_TEST)
+        texture.use(3)
+
     def _use_mask(self, mask):
         """Send the face mask of this frame to the graphics card."""
         if mask is not None:
@@ -321,7 +366,7 @@ class Renderer:
             self.check_at = now + 0.5
         default = {"iResolution": (width, height, 1.0), "iTime": now - self.started,
                   "iTimeDelta": now - self.before, "iFrame": self.frame_count,
-                  "iChannel0": 0, "iPrevious": 1, "iFace": 2, **NO_FACE}
+                  "iChannel0": 0, "iPrevious": 1, "iFace": 2, "iFaceMap": 3, **NO_FACE}
         self.before = now
         self.frame_count += 1
 
@@ -332,6 +377,8 @@ class Renderer:
             face = face or self.find_face(img, [e for _, e in active_effects])
             self._use_mask(face[0])
             default.update(face[1])
+            if any("iFaceMap" in self.programs[file][1] for file in face_files):
+                self._draw_map(default.get("mesh"))
             if self.face.error:
                 message = tr("Face detection is not available: {error}").format(error=self.face.error)[:200]
                 self.errors = {**self.errors, **dict.fromkeys(face_files, message)}

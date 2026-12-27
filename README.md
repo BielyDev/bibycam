@@ -53,7 +53,7 @@ Copy a file from the `languages` folder, change the `language` name and translat
 
 ## Creating an effect
 
-Save a `.glsl` file in the `shaders` folder and add it with the **+** in **EFFECTS**. The format is the same as Shadertoy:
+Save a `.glsl` file in the `BiByCam/Effects` folder inside Documents (**+** > **Open my effects folder**) and add it with the **+** in **EFFECTS**. The format is the same as Shadertoy:
 
 ```glsl
 // Name shown in the panel
@@ -74,7 +74,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 - `iChannel0` is the camera image, with the previous effects in the list already applied.
 - `iPrevious` is this effect's result on the previous frame.
 - `iFace` has the areas of the face: skin in `.r`, lips in `.g`, inside of the mouth in `.b` and eyes in `.a`, from 0 to 1. The face is only looked for when an active effect uses these values, and everything runs on your computer.
-- For effects that follow the face, with positions in pixels like `fragCoord`: `iFacePresence` (0 without a face, 1 with one), `iFaceWidth`, `iFaceCenter` (x, y, tilt), `iEyes` (x, y of each eye) and `iMouth` (x, y, width, opening). They refer to the camera image, so effects that move the image, such as Caricature and Mirror, work best at the end of the list.
+- For effects that follow the face, with positions in pixels like `fragCoord`: `iFacePresence` (0 without a face, 1 with one), `iFaceWidth`, `iFaceCenter` (x, y, tilt), `iEyes` (x, y of each eye) and `iMouth` (x, y, width, opening). `iFaceMap` sticks a drawing to the skin, even when the head turns: in `texelFetch(iFaceMap, ivec2(fragCoord), 0)`, `.xy` is the position on the face opened flat (0 to 1, with the nose near 0.5, 0.45) and `.z` is 1 on the face. They refer to the camera image, so effects that move the image, such as Caricature and Mirror, work best at the end of the list.
 - `iResolution`, `iTime`, `iTimeDelta`, `iFrame` and `iMouse` (always zero) are also available.
 - The image updates when you save the file. If there is an error, it appears in the panel and the last good version keeps running.
 - Shadertoy shaders with several passes (Buffer A, B...) or other textures do not work.

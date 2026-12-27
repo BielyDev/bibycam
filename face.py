@@ -4,6 +4,7 @@
 Runs the MediaPipe face model directly in OpenCV. The MediaPipe library is not used because it
 sends usage statistics to Google.
 """
+import functools
 import threading
 import time
 import zipfile
@@ -60,6 +61,44 @@ def draw_mask(points, size):
     return mask
 
 
+def _fields(data):
+    """(number, value) of each field of a Protocol Buffers message."""
+    i = 0
+
+    def number():
+        nonlocal i
+        result = shift = 0
+        while True:
+            byte = data[i]
+            i += 1
+            result |= (byte & 127) << shift
+            shift += 7
+            if byte < 128:
+                return result
+
+    while i < len(data):
+        key = number()
+        size = {0: 0, 5: 4, 2: -1}[key & 7]
+        if not size:
+            yield key >> 3, number()
+            continue
+        size = number() if size < 0 else size
+        yield key >> 3, data[i:i + size]
+        i += size
+
+
+@functools.cache
+def flat_mesh():
+    """The face opened flat, from the model: position of each of the 468 points, from 0 to 1 with Y
+    pointing up, and the points of each triangle."""
+    with zipfile.ZipFile(MODEL) as z:
+        data = z.read("geometry_pipeline_metadata_landmarks.binarypb")
+    mesh = list(_fields(next(value for n, value in _fields(data) if n == 1)))
+    points = np.frombuffer(b"".join(v for n, v in mesh if n == 3), "<f4").reshape(-1, 5)[:, 3:]
+    triangles = np.array([v for n, v in mesh if n == 4], np.int32)
+    return (points * (1, -1) + (0, 1)).astype(np.float32), triangles
+
+
 def _anchors():
     """Centers of the 896 boxes of the detector, from 0 to 1."""
     grid = []
@@ -81,6 +120,7 @@ class FaceTracker:
     def __init__(self):
         self.error = ""
         self.points = None  # last face found, in pixels of the image
+        self.depth = None  # of each point, in the same scale; smaller is closer
         self._detector = self._landmarks = self._loading = None
         self._anchors = _anchors()
         self._tracking = False
@@ -112,7 +152,7 @@ class FaceTracker:
         if self.points is None or not self._presence:
             return None, {}
         height, width = img.shape[:2]
-        values = self._values(height)
+        values = self._values(width, height)
         if not draw:
             return None, values
         size = mask_size(width, height)
@@ -121,7 +161,7 @@ class FaceTracker:
             mask = cv2.convertScaleAbs(mask, alpha=self._presence)
         return mask, values
 
-    def _values(self, height):
+    def _values(self, width, height):
         """Positions for the shaders, in pixels with Y pointing up."""
         p = self.points * (1, -1) + (0, height)
         eyes = [p[list(eye)].mean(0) for eye in EYES]
@@ -135,7 +175,11 @@ class FaceTracker:
             "iEyes": (*eyes[0], *eyes[1]),
             "iMouth": (*mouth, np.linalg.norm(p[291] - p[61]), np.linalg.norm(p[13] - p[14])),
         }
-        return {k: tuple(map(float, v)) if len(v) > 1 else float(v[0]) for k, v in numbers.items()}
+        values = {k: tuple(map(float, v)) if len(v) > 1 else float(v[0]) for k, v in numbers.items()}
+        # for the graphics card to draw the mesh: from -1 to 1
+        depth = np.clip(self.depth / max(values["iFaceWidth"], 1.0) / 2, -0.99, 0.99)
+        values["mesh"] = np.column_stack([p / (width, height) * 2 - 1, depth])[:468].astype("f4")
+        return values
 
     def _find(self, img):
         """Follow the face from the previous frame, or look for one in the whole image."""
@@ -205,7 +249,9 @@ class FaceTracker:
         points, score = self._landmarks.forward(["Identity", "Identity_1"])
         if float(score.reshape(-1)[0]) < 0:
             return None
-        return (points.reshape(-1, 3)[:, :2] @ turn.T + start).astype(np.float32)
+        points = points.reshape(-1, 3)
+        self.depth = points[:, 2] * side / 256
+        return (points[:, :2] @ turn.T + start).astype(np.float32)
 
     def close(self):
         if self._loading:

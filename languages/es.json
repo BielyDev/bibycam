@@ -93,7 +93,6 @@
   "Background color": "Color del fondo",
   "For a transparent background in OBS, pick a strong green and use the Chroma Key filter.": "Para un fondo transparente en OBS, elige un verde fuerte y usa el filtro Chroma Key.",
   "This camera has no flashlight": "Esta cámara no tiene linterna",
-  "Open shaders folder": "Abrir carpeta de shaders",
   "Move up": "Subir",
   "Move down": "Bajar",
   "Restore defaults": "Restaurar valores",
@@ -247,5 +246,12 @@
   "Preparing...": "Preparando...",
   "Apricot": "Albaricoque",
   "Color": "Color",
-  "Colors": "Colores"
+  "Colors": "Colores",
+  "Open my effects folder": "Abrir la carpeta de mis efectos",
+  "My effects": "Mis efectos",
+  "Effects you create or download. Updates do not touch them.": "Efectos que creas o descargas. Las actualizaciones no los tocan.",
+  "Focus": "Enfoque",
+  "Background blur": "Desenfoque del fondo",
+  "Sharpness": "Nitidez",
+  "Area in focus": "Área enfocada"
 }
