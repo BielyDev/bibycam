@@ -5,6 +5,7 @@ Cada arquivo de shaders/ e um efeito no estilo do Shadertoy (funcao mainImage).
 Uma linha como a de baixo vira um controle no painel:
 
     uniform float forca; // Força [0, 1] = 0.5
+    uniform vec3 cor; // Cor = #ff8800
 """
 import re
 import time
@@ -14,6 +15,8 @@ from pathlib import Path
 import cv2
 import moderngl
 import numpy as np
+
+from borda import cor_valida, rgb
 
 PASTA = Path(__file__).with_name("shaders")
 
@@ -48,7 +51,8 @@ void main() {
 }"""
 
 _NUM = r"\s*(-?\d*\.?\d+)\s*"
-_UNIFORME = re.compile(r"^[ \t]*uniform[ \t]+float[ \t]+(\w+)[ \t]*;[ \t]*(?://[ \t]*(.*))?$", re.M)
+_UNIFORME = re.compile(r"^[ \t]*uniform[ \t]+(float|vec3)[ \t]+(\w+)[ \t]*;[ \t]*(?://[ \t]*(.*))?$", re.M)
+_COR = re.compile(r"^(.*?)\s*=\s*(#[0-9a-fA-F]{6})$")
 _DETALHE = re.compile(rf"^(.*?)\s*\[{_NUM},{_NUM}\]\s*(?:={_NUM})?$")
 
 
@@ -58,7 +62,8 @@ class Controle:
     rotulo: str
     minimo: float
     maximo: float
-    padrao: float
+    padrao: float | str
+    cor: bool = False  # padrao e valor sao "#rrggbb"
 
 
 @dataclass(frozen=True)
@@ -73,7 +78,11 @@ def interpretar(arquivo, codigo):
     titulo = re.match(r"\s*//[ \t]*(\S.*)", codigo)
     nome = titulo.group(1).strip()[:32] if titulo else Path(arquivo).stem.replace("_", " ").capitalize()
     controles = []
-    for var, comentario in _UNIFORME.findall(codigo):
+    for tipo, var, comentario in _UNIFORME.findall(codigo):
+        if tipo == "vec3":
+            if d := _COR.match(comentario.strip()):  # sem cor padrao, nao e um controle
+                controles.append(Controle(var, d[1] or var, 0, 1, d[2].lower(), True))
+            continue
         d = _DETALHE.match(comentario.strip())
         rot, a, b, p = d.groups() if d else (comentario.strip(), "0", "1", None)
         a, b = float(a), float(b)
@@ -119,13 +128,17 @@ def validar(lista):
             continue
         valores = e.get("valores") if isinstance(e.get("valores"), dict) else {}
         bons.append({"arquivo": e["arquivo"], "ligado": e.get("ligado") is not False,
-                     "valores": {str(k): float(v) for k, v in valores.items()
-                                 if type(v) in (int, float)}})
+                     "valores": {str(k): v if isinstance(v, str) else float(v) for k, v in valores.items()
+                                 if type(v) in (int, float) or (type(v) is str and cor_valida(v, None))}})
     return bons
 
 
 def valor(efeito, controle):
     v = efeito["valores"].get(controle.nome, controle.padrao)
+    if controle.cor:
+        return cor_valida(v, controle.padrao)
+    if isinstance(v, str):  # o arquivo mudou de cor para numero
+        v = controle.padrao
     return min(max(v, controle.minimo), controle.maximo)
 
 
@@ -261,7 +274,7 @@ class Processador:
                 valores = {c.nome: valor(efeito, c) for c in shader.controles}
             for nome, v in {**valores, **padrao}.items():
                 if nome in prog:
-                    prog[nome].value = v
+                    prog[nome].value = tuple(n / 255 for n in rgb(v)) if isinstance(v, str) else v
             fonte.use(0)
             if "iAnterior" in prog:
                 chave = posicao, efeito["arquivo"]

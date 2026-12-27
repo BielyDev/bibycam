@@ -7,29 +7,33 @@ import sys
 import threading
 
 import cv2
-from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtCore import QByteArray, QLibraryInfo, QPointF, QRectF, QSize, Qt, QTimer, QTranslator, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QButtonGroup, QComboBox, QDialog, QFrame, QHBoxLayout,
+    QAbstractButton, QApplication, QButtonGroup, QColorDialog, QComboBox, QDialog, QFrame, QHBoxLayout,
     QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QToolButton, QVBoxLayout, QWidget)
 
 import aparelho as aparelhos
+import borda
 import efeitos
 from captura import (
     AJUSTES, CHAVES_PERFIL, CONFIG, PERFIS, VISUAL_LIVE, ErroCamera, Motor, Saida, Webcam,
     carregar_config, carregar_perfis, configurar_wifi, endereco_wifi, gravar, tamanho_saida)
 
 NOME = "BiByCam"
+VERSAO = "1.0.0"
+PAGINA = "https://bielydev.itch.io/bibycam"
 FUNDO, LATERAL, CENTRO, REALCE = "#1e1f22", "#2b2d31", "#313338", "#404249"
 TEXTO, APAGADO, DESTAQUE = "#dbdee1", "#949ba4", "#5865f2"
 VERDE, AMARELO, VERMELHO = "#23a55a", "#f0b232", "#da373c"
 
-# perfis prontos: mudam so a imagem, nao a camera
+# perfis padrao: o original deixa camera, qualidade, fps e espelhamento como estao
+LIMPO = dict(girar="0", zoom=0, efeitos=[], **borda.PADRAO)
 PRONTOS = {
-    "Live": VISUAL_LIVE,
-    "Natural": dict.fromkeys(AJUSTES, 0.0),
+    "Live": {**LIMPO, **VISUAL_LIVE},
+    "Natural": {**LIMPO, **dict.fromkeys(AJUSTES, 0.0)},
 }
 
 ESTILO = f"""
@@ -67,6 +71,10 @@ QMenu {{ background: #111214; border: 1px solid {FUNDO}; padding: 6px; }}
 QMenu::item {{ padding: 8px 14px; border-radius: 4px; }}
 QMenu::item:selected {{ background: {DESTAQUE}; color: #ffffff; }}
 QMenu::separator {{ height: 1px; background: {REALCE}; margin: 4px 6px; }}
+#versao {{ background: transparent; border: none; border-radius: 4px; padding: 4px 6px;
+           font-size: 12px; color: {APAGADO}; }}
+#versao:hover {{ color: #00a8fc; text-decoration: underline; }}
+#versao:focus {{ border: 2px solid #00a8fc; }}
 #cartao {{ background: #232428; border-radius: 8px; }}
 #virtual {{ background: #232428; border: 1px solid {REALCE}; border-radius: 10px; }}
 #virtual[ativa="true"] {{ border-color: {VERDE}; }}
@@ -303,6 +311,51 @@ class Seletor(QComboBox):
             p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
 
 
+class BotaoCor(QAbstractButton):
+    """Amostra da cor; clicar abre o seletor, que mostra o resultado ao vivo."""
+
+    mudou = Signal(str)
+
+    def __init__(self, titulo):
+        super().__init__()
+        self.titulo, self.cor = titulo, "#ffffff"
+        self.setFixedSize(92, 28)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setAccessibleName(titulo)
+        self.setToolTip("Escolher cor")
+        self.clicked.connect(self.escolher)
+
+    def mostrar(self, cor):
+        self.cor = cor
+        self.update()
+
+    def escolher(self):
+        antes = self.cor
+        d = QColorDialog(QColor(antes), self.window())
+        d.setWindowTitle(self.titulo)
+        d.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog)
+        d.currentColorChanged.connect(lambda c: self.mudou.emit(c.name()))
+        barra_escura(d)
+        if not d.exec():
+            self.mudou.emit(antes)
+
+    def paintEvent(self, _e):
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor("#00a8fc" if self.hasFocus() else "#4e5058"), 1.5))
+            p.setBrush(QColor(FUNDO))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 6, 6)
+            p.setPen(QPen(QColor("#6d6f78"), 1))
+            p.setBrush(QColor(self.cor))
+            p.drawRoundedRect(QRectF(6, 6, 16, 16), 4, 4)
+            p.setPen(QColor(TEXTO))
+            fonte = p.font()
+            fonte.setPixelSize(12)
+            p.setFont(fonte)
+            p.drawText(QRectF(28, 0, 60, 28), Qt.AlignmentFlag.AlignVCenter, self.cor)
+
+
 class Secao(QWidget):
     """Titulo com seta que mostra ou esconde o conteudo."""
 
@@ -511,8 +564,10 @@ class Janela(QWidget):
         if self.aparelho:
             self.cfg = aparelhos.adaptar(self.cfg, self.aparelho)
         self.perfis = carregar_perfis()
+        self.perfis_mudaram = False
         if self.cfg["perfil"] not in {**PRONTOS, **self.perfis}:
             self.cfg["perfil"] = ""
+        self.guardar_ativo()  # o ultimo estado vale mais que o perfil gravado
         self.webcam = Webcam()
         self.webcam.ligar(self.cfg["webcam"])
         self.saida = Saida(self.webcam)
@@ -522,7 +577,7 @@ class Janela(QWidget):
         self.limpa = JanelaLimpa()
         self.setObjectName("raiz")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self.setWindowTitle(NOME)
+        self.setWindowTitle(f"{NOME} {VERSAO}")
         self.resize(1240, 760)
         self.setMinimumSize(1000, 540)
 
@@ -572,7 +627,7 @@ class Janela(QWidget):
             b.hide()
             b.deleteLater()
         self.b_perfis = {}
-        for i, nome in enumerate([*PRONTOS, *self.perfis]):
+        for i, nome in enumerate([*PRONTOS, *(n for n in self.perfis if n not in PRONTOS)]):
             b = QPushButton(objectName="item")
             b.setCheckable(True)
             b.setIcon(icone("visual" if nome in PRONTOS else "perfil", APAGADO, "#ffffff"))
@@ -581,27 +636,29 @@ class Janela(QWidget):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
             b.clicked.connect(lambda _=0, n=nome: self.aplicar_perfil(n))
-            if nome in self.perfis:
-                dentro = QHBoxLayout(b)
-                dentro.setContentsMargins(0, 0, 4, 0)
-                dentro.addStretch()
-                mais = self._lupa("opcoes", f"Opções de {nome}")
-                mais.clicked.connect(lambda _=0, n=nome, m=mais: self.menu_perfil(n).popup(
-                    m.mapToGlobal(m.rect().bottomLeft())))
-                dentro.addWidget(mais)
-                b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-                b.customContextMenuRequested.connect(
-                    lambda p, n=nome, o=b: self.menu_perfil(n).popup(o.mapToGlobal(p)))
+            dentro = QHBoxLayout(b)
+            dentro.setContentsMargins(0, 0, 4, 0)
+            dentro.addStretch()
+            mais = self._lupa("opcoes", f"Opções de {nome}")
+            mais.clicked.connect(lambda _=0, n=nome, m=mais: self.menu_perfil(n).popup(
+                m.mapToGlobal(m.rect().bottomLeft())))
+            dentro.addWidget(mais)
+            b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            b.customContextMenuRequested.connect(
+                lambda p, n=nome, o=b: self.menu_perfil(n).popup(o.mapToGlobal(p)))
             self.b_perfis[nome] = b
             self.lista.insertWidget(i, b)
 
     def menu_perfil(self, nome):
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        menu.addAction("Salvar ajustes atuais aqui", lambda: self.guardar_perfil(nome))
-        menu.addAction("Renomear", lambda: self.renomear_perfil(nome))
-        menu.addSeparator()
-        menu.addAction("Excluir", lambda: self.excluir_perfil(nome))
+        if nome in PRONTOS:
+            menu.addAction("Resetar perfil", lambda: self.resetar_perfil(nome)).setEnabled(
+                nome in self.perfis)
+        else:
+            menu.addAction("Renomear", lambda: self.renomear_perfil(nome))
+            menu.addSeparator()
+            menu.addAction("Excluir", lambda: self.excluir_perfil(nome))
         return menu
 
     def _lateral(self):
@@ -612,10 +669,6 @@ class Janela(QWidget):
         cima = QVBoxLayout()
         cima.setContentsMargins(10, 18, 10, 10)
         cima.setSpacing(3)
-        titulo = rotulo(NOME, "titulo")
-        titulo.setContentsMargins(8, 0, 0, 14)
-        cima.addWidget(titulo)
-
         topo = QHBoxLayout()
         topo.setContentsMargins(8, 0, 2, 4)
         topo.addWidget(rotulo("PERFIS", "secao"))
@@ -652,6 +705,12 @@ class Janela(QWidget):
         textos.addWidget(self.l_detalhe)
         r.addWidget(self.ponto)
         r.addLayout(textos, 1)
+        versao = QPushButton(f"v{VERSAO}", objectName="versao")
+        versao.setToolTip(f"Abrir a página do {NOME}")
+        versao.setCursor(Qt.CursorShape.PointingHandCursor)
+        versao.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(PAGINA)))
+        r.addWidget(versao)
+        self.b_versao = versao
         fora.addWidget(rodape)
         return w
 
@@ -836,6 +895,41 @@ class Janela(QWidget):
             self.valores[nome] = rotulo("", "valor")
             v.addLayout(self._controle(QLabel(texto), self.valores[nome], s))
 
+        v = self._secao("BORDA")
+        v.setSpacing(14)
+        self.c_borda = Seletor()
+        self.c_borda.setAccessibleName("Tipo de borda")
+        for tipo, texto in borda.TIPOS.items():
+            self.c_borda.addItem(texto, tipo)
+        self.c_borda.activated.connect(lambda _: self.mudar("borda", self.c_borda.currentData()))
+        v.addWidget(self.c_borda)
+        self.linhas_borda, self.barras_borda, self.cores_borda = {}, {}, {}
+        for nome, texto, maximo in (("borda_raio", "Arredondamento", 100),
+                                    ("borda_espessura", "Espessura", round(borda.ESPESSURA_MAX))):
+            escala = 100 if nome == "borda_raio" else 1
+            barra = Deslizante(0, maximo, padrao=round(borda.PADRAO[nome] * escala))
+            barra.setAccessibleName(texto)
+            barra.valueChanged.connect(lambda n, k=nome, e=escala: self.mudar(k, n / e))
+            numero = rotulo("", "valor")
+            self.barras_borda[nome] = barra, numero, escala
+            self.linhas_borda[nome] = w = QWidget()
+            w.setLayout(self._controle(QLabel(texto), numero, barra))
+            w.layout().setContentsMargins(0, 0, 0, 0)
+            v.addWidget(w)
+        for nome, texto in (("borda_cor", "Cor da borda"), ("borda_fundo", "Cor do fundo")):
+            b = self.cores_borda[nome] = BotaoCor(texto)
+            b.mudou.connect(lambda c, k=nome: self.mudar(k, c))
+            self.linhas_borda[nome] = w = QWidget()
+            linha = QHBoxLayout(w)
+            linha.setContentsMargins(0, 0, 0, 0)
+            linha.addWidget(QLabel(texto), 1)
+            linha.addWidget(b)
+            v.addWidget(w)
+        self.l_borda = rotulo("Para deixar o fundo transparente no OBS, escolha um verde forte e use o "
+                              "filtro Chroma Key.", "apagado")
+        self.l_borda.setWordWrap(True)
+        v.addWidget(self.l_borda)
+
         self.b_efeito = self._lupa("novo", "Adicionar efeito")
         self.b_efeito.clicked.connect(lambda: self.menu_efeitos().popup(
             self.b_efeito.mapToGlobal(self.b_efeito.rect().bottomLeft())))
@@ -906,14 +1000,11 @@ class Janela(QWidget):
             barra.setValue(round(c[nome] * 100))
             barra.blockSignals(False)
             self.valores[nome].setText(f"{c[nome]:+.2f}" if c[nome] else "0")
+        self.mostrar_borda()
         self.mostrar_efeitos()
         for nome, b in self.b_perfis.items():
-            ativo = nome == c["perfil"]
-            mudado = ativo and self.perfil_mudou(nome)
-            b.setChecked(ativo)
-            b.setText(f"  {nome}" + (" *" if mudado else ""))
-            b.setToolTip("Tem ajustes que ainda não foram salvos no perfil" if mudado and nome in self.perfis
-                         else "Ajustes diferentes do perfil original" if mudado else "")
+            b.setChecked(nome == c["perfil"])
+            b.setText(f"  {nome}")
 
     def mudar(self, nome, valor, reiniciar=False):
         self.mudar_varios({nome: valor}, reiniciar)
@@ -923,6 +1014,8 @@ class Janela(QWidget):
         if self.aparelho:
             nova = aparelhos.adaptar(nova, self.aparelho)
         mudou, self.cfg = nova != self.cfg, nova
+        if mudou and "perfil" not in valores:
+            self.guardar_ativo()
         self.sincronizar()
         if not mudou:
             return
@@ -1021,6 +1114,22 @@ class Janela(QWidget):
             "efeitos", [e for n, e in enumerate(self.cfg["efeitos"]) if n != i]))
         return menu
 
+    def mostrar_borda(self):
+        c, tipo = self.cfg, self.cfg["borda"]
+        self.c_borda.setCurrentIndex(self.c_borda.findData(tipo))
+        usa = {"nenhuma": (), "reta": ("borda_espessura", "borda_cor")}.get(
+            tipo, ("borda_espessura", "borda_cor", "borda_fundo"))
+        for nome, linha in self.linhas_borda.items():
+            linha.setVisible(nome in usa or (nome == "borda_raio" and tipo == "arredondada"))
+        self.l_borda.setVisible("borda_fundo" in usa)
+        for nome, (barra, numero, escala) in self.barras_borda.items():
+            barra.blockSignals(True)
+            barra.setValue(round(c[nome] * escala))
+            barra.blockSignals(False)
+            numero.setText(f"{c[nome] * 100:.0f}%" if escala == 100 else f"{c[nome]:.0f} px")
+        for nome, b in self.cores_borda.items():
+            b.mostrar(c[nome])
+
     def mostrar_efeitos(self):
         """Atualiza os cartoes; so os refaz quando a lista ou um arquivo muda."""
         lista = self.cfg["efeitos"]
@@ -1042,6 +1151,9 @@ class Janela(QWidget):
             dobra.setIcon(icone("aberta" if aberto else "fechada", APAGADO))
             for controle, barra, numero in barras:
                 v = efeitos.valor(e, controle)
+                if controle.cor:
+                    barra.mostrar(v)
+                    continue
                 barra.blockSignals(True)
                 barra.setValue(round((v - controle.minimo) / (controle.maximo - controle.minimo) * 100))
                 barra.blockSignals(False)
@@ -1081,6 +1193,16 @@ class Janela(QWidget):
         dentro.setSpacing(12)
         barras = []
         for controle in shader.controles if shader else ():
+            if controle.cor:
+                b = BotaoCor(f"{nome.text()}: {controle.rotulo}")
+                b.mudou.connect(lambda v, k=controle: self.mudar_efeito(i, valores={
+                    **self.cfg["efeitos"][i]["valores"], k.nome: v}))
+                linha = QHBoxLayout()
+                linha.addWidget(rotulo(controle.rotulo, "apagado"), 1)
+                linha.addWidget(b)
+                dentro.addLayout(linha)
+                barras.append((controle, b, None))
+                continue
             numero = rotulo("", "valor")
             faixa = controle.maximo - controle.minimo
             barra = Deslizante(0, 100, padrao=round((controle.padrao - controle.minimo) / faixa * 100))
@@ -1105,15 +1227,31 @@ class Janela(QWidget):
 
     # ---- perfis
 
-    def perfil_mudou(self, nome):
-        valores = PRONTOS.get(nome) or self.perfis[nome]
-        return any(abs(self.cfg[k] - v) > 0.005 if isinstance(v, float) else self.cfg[k] != v
-                   for k, v in valores.items())
+    def guardar_ativo(self):
+        """Leva os ajustes atuais para o perfil selecionado. O arquivo e gravado por salvar()."""
+        nome, atual = self.cfg["perfil"], {k: self.cfg[k] for k in CHAVES_PERFIL}
+        if not nome or atual == self.perfis.get(nome):
+            return
+        original = PRONTOS.get(nome)
+        if original and nome not in self.perfis and all(atual[k] == v for k, v in original.items()):
+            return  # perfil padrao que ninguem mexeu
+        self.perfis = {**self.perfis, nome: atual}
+        self.perfis_mudaram = True
 
     def aplicar_perfil(self, nome):
-        valores = dict(PRONTOS.get(nome) or self.perfis[nome])
+        self.usar({**(self.perfis.get(nome) or PRONTOS[nome]), "perfil": nome})
+
+    def usar(self, valores):
         reabre = any(k in valores and valores[k] != self.cfg[k] for k in ("camera", "qualidade", "fps"))
-        self.mudar_varios({**valores, "perfil": nome}, reabre)
+        self.mudar_varios(valores, reabre)
+
+    def resetar_perfil(self, nome):
+        if Dialogo(self, f"Resetar “{nome}”?", "Resetar",
+                   "As cores voltam ao original, e o zoom, a rotação, a borda e os efeitos deste perfil "
+                   "são removidos.").exec():
+            if self.gravar_perfis({n: v for n, v in self.perfis.items() if n != nome}, self.cfg["perfil"]) \
+                    and self.cfg["perfil"] == nome:
+                self.aplicar_perfil(nome)
 
     def erro_no_nome(self, nome, atual=None):
         usados = {n.casefold() for n in (*PRONTOS, *self.perfis) if n != atual}
@@ -1122,13 +1260,13 @@ class Janela(QWidget):
         return "Já existe um perfil com esse nome." if nome.casefold() in usados else ""
 
     def novo_perfil(self):
-        d = Dialogo(self, "Novo perfil", "Salvar",
-                    "Guarda a câmera, qualidade, fps, rotação, zoom, ajustes de imagem e efeitos atuais.",
+        d = Dialogo(self, "Novo perfil", "Criar",
+                    "Começa com a imagem atual. Depois, tudo o que você mudar é salvo nele sozinho.",
                     validar=self.erro_no_nome)
         if d.exec():
-            self.guardar_perfil(d.nome())
+            self.criar_perfil(d.nome())
 
-    def guardar_perfil(self, nome):
+    def criar_perfil(self, nome):
         self.gravar_perfis({**self.perfis, nome: {k: self.cfg[k] for k in CHAVES_PERFIL}}, nome)
 
     def renomear_perfil(self, nome):
@@ -1140,21 +1278,25 @@ class Janela(QWidget):
 
     def excluir_perfil(self, nome):
         if Dialogo(self, f"Excluir “{nome}”?", "Excluir",
-                   "O perfil será apagado. A imagem atual não muda.").exec():
+                   "O perfil será apagado." + (" O programa volta para o Live."
+                                               if self.cfg["perfil"] == nome else "")).exec():
             novos = {n: v for n, v in self.perfis.items() if n != nome}
-            self.gravar_perfis(novos, "" if self.cfg["perfil"] == nome else self.cfg["perfil"])
+            era_ativo = self.cfg["perfil"] == nome
+            if self.gravar_perfis(novos, "" if era_ativo else self.cfg["perfil"]) and era_ativo:
+                self.aplicar_perfil("Live")
 
     def gravar_perfis(self, novos, ativo):
         try:
             gravar(PERFIS, novos)
         except OSError as e:
             QMessageBox.warning(self, NOME, f"Não consegui salvar os perfis: {e}")
-            return
-        self.perfis = novos
+            return False
+        self.perfis, self.perfis_mudaram = novos, False
         self.cfg["perfil"] = ativo
         self.montar_perfis()
         self.sincronizar()
         self.salvar_depois.start()
+        return True
 
     def girar(self):
         self.mudar("girar", str((int(self.cfg["girar"]) + 90) % 360))
@@ -1162,6 +1304,9 @@ class Janela(QWidget):
     def salvar(self):
         try:
             gravar(CONFIG, self.cfg)
+            if self.perfis_mudaram:
+                gravar(PERFIS, self.perfis)
+                self.perfis_mudaram = False
         except OSError:
             self.l_detalhe.setText("Não consegui salvar os ajustes")
 
@@ -1237,7 +1382,6 @@ class Janela(QWidget):
         else:
             cor, estado = VERDE, "Ao vivo"
             detalhe = f"{m.saida[0]}×{m.saida[1]}" + (f"  •  {m.fps} fps" if m.fps else "")
-            detalhe += "  •  " + ("USB" if por_usb else "Wi-Fi")
         no_ar = self.webcam.estado == "ativa"
         if not self.cfg["webcam"]:
             webcam = "Desligada. Ligue para usar a imagem no Discord, Zoom, OBS etc."
@@ -1297,6 +1441,9 @@ def main():
     # agrupa a janela com o proprio icone na barra de tarefas
     ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(NOME)
     app = QApplication(sys.argv)
+    traducao = QTranslator(app)  # textos do proprio Qt, como os do seletor de cores
+    if traducao.load("qtbase_pt_BR", QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(traducao)
     app.setStyle("Fusion")
     app.setStyleSheet(ESTILO)
     app.setWindowIcon(icone_app())

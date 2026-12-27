@@ -21,6 +21,7 @@ from av.codec.hwaccel import HWAccel
 from av.video.reformatter import VideoReformatter
 
 import aparelho as aparelhos
+import borda
 import efeitos
 from webcam_obs import Ausente, Ocupada, WebcamOBS
 
@@ -40,10 +41,10 @@ VISUAL_LIVE = dict(brilho=0.0, gama=-0.10, contraste=0.15, saturacao=-0.35, temp
 PADRAO = dict(
     camera="0", qualidade="1080p 16:9", fps="30",
     espelhar=True, girar="0", lanterna=False, webcam=True, zoom=0, perfil="Live", efeitos=[], conexao="usb", wifi="", recolhidas=[],
-    **VISUAL_LIVE,
+    **borda.PADRAO, **VISUAL_LIVE,
 )
 # o que um perfil salvo guarda; lanterna, webcam e conexao ficam de fora de proposito
-CHAVES_PERFIL = ("camera", "qualidade", "fps", "girar", "espelhar", "zoom", "efeitos", *AJUSTES)
+CHAVES_PERFIL = ("camera", "qualidade", "fps", "girar", "espelhar", "zoom", "efeitos", *borda.PADRAO, *AJUSTES)
 
 
 # versoes antigas guardavam o nome da camera do Galaxy A54 em vez do numero
@@ -73,6 +74,7 @@ def validar(salvo):
         cfg["girar"] = "0"
     cfg["zoom"] = min(max(cfg["zoom"], -40), aparelhos.ZOOM_MAX)
     cfg["efeitos"] = efeitos.validar(cfg["efeitos"])
+    borda.validar(cfg)
     cfg["wifi"] = endereco_wifi(cfg["wifi"]) or ""
     if cfg["conexao"] != "wifi" or not cfg["wifi"]:
         cfg["conexao"] = "usb"
@@ -474,7 +476,7 @@ class Webcam:
 # ---------------------------------------------------------------- saida
 
 class Saida:
-    """Aplica os efeitos e entrega a imagem. Vive enquanto o programa estiver aberto."""
+    """Aplica efeitos e borda e entrega a imagem. Vive enquanto o programa estiver aberto."""
 
     def __init__(self, webcam):
         self.webcam = webcam
@@ -483,8 +485,8 @@ class Saida:
         self._thread = threading.Thread(target=self._rodar, daemon=True)
         self._thread.start()
 
-    def enviar(self, motor, img, lista):
-        self._vez = motor, img, lista  # so o mais recente: evita acumular atraso
+    def enviar(self, motor, img, cfg):
+        self._vez = motor, img, cfg  # so o mais recente: evita acumular atraso
         self._chegou.set()
 
     def fechar(self):
@@ -493,17 +495,17 @@ class Saida:
         self._thread.join(3)
 
     def _rodar(self):
-        placa = efeitos.Processador()
+        placa, moldura = efeitos.Processador(), borda.Moldura()
         placa.preparar()
         while True:
             self._chegou.wait()
             self._chegou.clear()
             if self._fim:
                 break
-            motor, img, lista = self._vez
+            motor, img, cfg = self._vez
             if motor.parar.is_set():
                 continue
-            img = placa.aplicar(img, lista)
+            img = moldura.aplicar(placa.aplicar(img, cfg["efeitos"]), cfg)
             self.erros = placa.erros
             if not motor.parar.is_set():
                 self.webcam.enviar(img)
@@ -648,7 +650,7 @@ class Motor:
                 frame, cfg = self.bruto, self.cfg
                 saida = tamanho_saida(frame.width, frame.height, cfg["girar"])
                 img = processar(frame, saida, cfg, self.ajuste, conversor)
-                self.destino.enviar(self, img, cfg["efeitos"])
+                self.destino.enviar(self, img, cfg)
                 self._controlar(celular, cfg)
         except Exception as e:
             self.falha_ajuste = e

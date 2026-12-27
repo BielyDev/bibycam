@@ -9,11 +9,11 @@ Usa a câmera de um celular Android como webcam no Windows, por USB ou Wi-Fi, se
 - Brilho, gama, contraste, saturação e temperatura em tempo real
 - Zoom da própria câmera, até cerca de 4×
 - Espelhamento e lanterna
-- Efeitos em GLSL na placa de vídeo: redução de ruído, nitidez, bloom, vinheta, granulado e outros
+- Efeitos em GLSL na placa de vídeo: redução de ruído, nitidez, bloom, vinheta, Color Ramp e outros
 - Zoom, lanterna, rotação e ajustes mudam ao vivo; câmera, qualidade e fps reabrem a câmera mantendo a última imagem
 - Saída pela OBS Virtual Camera, para Discord, Zoom etc.
 - Janela limpa para capturar no OBS
-- Perfis: dois prontos (Live e Natural) e os que você criar, com câmera, qualidade, fps, rotação, zoom, imagem e efeitos
+- Perfis: dois prontos (Live e Natural) e os que você criar, com câmera, qualidade, fps, rotação, zoom, imagem, borda e efeitos, salvos automaticamente
 - Seções recolhíveis e último estado salvo automaticamente
 
 ## Requisitos
@@ -39,6 +39,12 @@ Para usar em uma live, clique no botão **Abrir janela limpa para o OBS** e adic
 
 Isso vale até o celular reiniciar. Use só em redes de confiança: enquanto está ativo, o celular aceita pedidos de depuração pela rede. No Wi-Fi, a taxa de dados é limitada a 20 Mbps.
 
+## Perfis e borda
+
+Tudo o que você muda é salvo sozinho no perfil selecionado. O **+** cria um perfil a partir da imagem atual. Nos três pontinhos, os perfis padrão têm **Resetar perfil**, e os seus, **Renomear** e **Excluir**.
+
+A borda pode ser reta, arredondada ou em círculo. Para ter fundo transparente no OBS, escolha um fundo verde forte e use o filtro Chroma Key.
+
 ## Criar um efeito
 
 Salve um arquivo `.glsl` na pasta `shaders` e adicione pelo **+** em **EFEITOS**. O formato é o do Shadertoy:
@@ -55,6 +61,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 ```
 
 - Cada `uniform float` vira um controle. O comentário define nome, mínimo, máximo e valor padrão.
+- `uniform vec3 cor; // Cor = #ff8800` vira um seletor de cor.
 - `iChannel0` é a imagem da câmera, já com os efeitos anteriores da lista.
 - `iAnterior` é o resultado deste efeito no quadro anterior.
 - Também existem `iResolution`, `iTime`, `iTimeDelta`, `iFrame` e `iMouse` (sempre zero).
@@ -80,6 +87,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 - `aparelho.py`: detecção das câmeras de cada celular
 - `captura.py`: conexão com o celular, decodificação, ajustes de imagem e webcam virtual
 - `efeitos.py`: leitura e execução dos shaders
+- `borda.py`: formato e moldura da imagem
 - `webcam_obs.py`: envio para a OBS Virtual Camera
 - `bibycam.py`: interface
 
