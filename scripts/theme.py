@@ -230,6 +230,7 @@ QComboBox QAbstractItemView::item {{ min-height: 32px; padding: 0 8px; border: n
 QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {{
     background: {C.selected}; color: {C.selected_text}; }}
 QScrollArea {{ border: none; background: {C.panel}; }}
+#settings, #settings #content {{ background: transparent; }}
 #sidebar QScrollArea {{ background: {C.sidebar}; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; }}
 QScrollBar::handle:vertical {{ background: {C.scroll}; border-radius: 4px; min-height: 30px; }}

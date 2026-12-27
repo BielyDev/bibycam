@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Phone camera capture (USB or Wi-Fi), image adjustments and virtual webcam.
 
-Uses the scrcpy server on the phone. Requires scrcpy and OBS Studio to be installed.
+Uses the scrcpy server on the phone. The virtual webcam is optional and is provided by OBS Studio.
 """
 import functools
 import json
@@ -25,12 +25,13 @@ import border
 import effects
 import i18n
 import legacy
+import paths
 import theme
 from i18n import tr
 from obs_webcam import NotInstalled, Busy, ObsWebcam
 
-CONFIG = Path(__file__).with_name("config.json")
-PROFILES = Path(__file__).with_name("profiles.json")
+CONFIG = paths.USER / "config.json"
+PROFILES = paths.USER / "profiles.json"
 NO_WINDOW = subprocess.CREATE_NO_WINDOW
 WIFI_MBPS = (10, 20, 30, 40)  # many networks stutter above 20
 
@@ -227,7 +228,11 @@ class CameraError(Exception):
 
 @functools.cache
 def find_scrcpy():
-    """Return (adb, server, version)."""
+    """Return (adb, server, version), from the package or from an installed scrcpy."""
+    included = paths.APP / "scrcpy"
+    if (included / "VERSION").exists():
+        return (str(included / "adb.exe"), str(included / "scrcpy-server"),
+                (included / "VERSION").read_text("utf-8").strip())
     folders = [Path.home() / "scoop/apps/scrcpy/current"]
     exe = shutil.which("scrcpy")
     if exe:

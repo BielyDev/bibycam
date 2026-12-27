@@ -24,6 +24,7 @@ import border
 import device as devices
 import effects
 import i18n
+import paths
 import theme
 from capture import (
     ADJUSTMENTS, CONFIG, LIVE_LOOK, PROFILE_KEYS, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
@@ -35,6 +36,7 @@ from theme import C
 NAME = "BiByCam"
 VERSION = "1.0.0"
 WEBSITE = "https://bielydev.itch.io/bibycam"
+SUPPORT = "https://ko-fi.com/biely"
 
 # built-in profiles: the original keeps the current camera, quality, fps and mirroring
 NEUTRAL = dict(rotation="0", zoom=0, effects=[], **border.DEFAULTS)
@@ -93,7 +95,7 @@ def icon(name, color, active_color=None, disabled="#5c5e66"):
 
 
 def app_icon():
-    camera = QIcon(os.path.join(os.path.dirname(__file__), "BiByCam.ico"))
+    camera = QIcon(str(paths.APP / "images" / "BiByCam.ico"))
     if camera.availableSizes():
         return camera
     pm = QPixmap(64, 64)
@@ -387,7 +389,7 @@ class UsbDialog(QDialog):
 
     STEPS = (
         "Open <b>Settings &gt; About phone</b> and tap <b>Build number</b> 7 times. "
-        "On Samsung phones it is under <b>Software information</b>.",
+        "On some phones it is under <b>Software information</b>.",
         "Go back to Settings and open <b>Developer options</b>. On some phones, "
         "it is under <b>System</b>.",
         "Turn on <b>USB debugging</b>.",
@@ -560,7 +562,15 @@ class SettingsDialog(QDialog):
         self.main = main
         self.setWindowTitle(tr("Settings"))
         self.setFixedWidth(540)
-        self.d = QVBoxLayout(self)
+        page = QVBoxLayout(self)
+        page.setContentsMargins(0, 0, 0, 0)
+        scroll_area = QScrollArea(objectName="settings")
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget(objectName="content")
+        scroll_area.setWidget(content)
+        page.addWidget(scroll_area)
+        self.d = QVBoxLayout(content)
         self.d.setContentsMargins(24, 22, 24, 18)
         self.d.setSpacing(12)
         self.d.addWidget(label(tr("Settings"), "title"))
@@ -594,6 +604,14 @@ class SettingsDialog(QDialog):
         self._button(tr("Shaders folder"), tr("Open"), main.open_folder)
         self._button(f"{NAME} {VERSION}", tr("Website"), lambda: QDesktopServices.openUrl(QUrl(WEBSITE)),
                      tr("Free and open source, GPL v3 or later."))
+        self._button(tr("Support the project"), "Ko-fi", lambda: QDesktopServices.openUrl(QUrl(SUPPORT)),
+                     tr("BiByCam is free. If you like it, you can buy me a coffee."))
+        for w in content.findChildren(QWidget):  # the style changes the sizes
+            w.ensurePolished()
+        self.d.invalidate()
+        needed = self.d.totalHeightForWidth(540) if self.d.hasHeightForWidth() else self.d.sizeHint().height()
+        # small screens get a scroll bar; 60: title bar and a margin
+        self.resize(540, min(needed, main.screen().availableGeometry().height() - 60))
         paint_title_bar(self)
 
     def _then(self, function):
@@ -1667,11 +1685,11 @@ class MainWindow(QWidget):
             detail = f"{m.output[0]}×{m.output[1]}" + (f" • {m.fps} fps" if m.fps else "")
         on_air = self.webcam.state == "active"
         if not self.cfg["webcam"]:
-            webcam = tr("Off. Turn it on to use the image in Discord, Zoom, OBS, etc.")
+            webcam = tr("Off. Turn it on to use the image in Discord, Zoom, etc.")
         elif self.webcam.state == "busy":
-            webcam = tr("Busy. Stop the virtual camera in OBS.")
+            webcam = tr("Busy. Another program is using the virtual camera.")
         elif self.webcam.state == "missing":
-            webcam = tr("OBS webcam not found. Install OBS Studio.")
+            webcam = tr("Optional: to appear as a webcam in other apps, install OBS Studio.")
         elif self.webcam.state == "failed":
             webcam = tr("Windows blocked the virtual camera. Trying again...")
         elif on_air:

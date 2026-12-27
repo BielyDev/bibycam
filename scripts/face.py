@@ -8,12 +8,13 @@ import functools
 import threading
 import time
 import zipfile
-from pathlib import Path
 
 import cv2
 import numpy as np
 
-MODEL = Path(__file__).with_name("models") / "face_landmarker.task"
+import paths
+
+MODEL = paths.APP / "models" / "face_landmarker.task"
 MASK_SIZE = 960  # longer side of the mask
 FADE = 0.15  # seconds for the mask to appear or disappear
 

@@ -4,9 +4,10 @@ import json
 import math
 import re
 from dataclasses import asdict, dataclass
-from pathlib import Path
 
-CACHE_FILE = Path(__file__).with_name("devices.json")  # avoids querying the phone every time
+import paths
+
+CACHE_FILE = paths.USER / "devices.json"  # avoids querying the phone every time
 VERSION = 1  # change it when the stored format changes
 
 # Sizes offered when the camera supports them: name -> (width, height, bitrate)

@@ -11,7 +11,7 @@ if errorlevel 1 (
   "%VENV%\Scripts\python.exe" -m pip install --disable-pip-version-check --only-binary=:all: -r "%REQ%" || goto error
   copy /y "%REQ%" "%VENV%\installed.txt" >nul
 )
-start "" "%VENV%\Scripts\pythonw.exe" "%~dp0bibycam.py"
+start "" "%VENV%\Scripts\pythonw.exe" "%~dp0scripts\bibycam.py"
 exit /b 0
 :error
 echo Something went wrong while preparing. See the message above.

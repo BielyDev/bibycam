@@ -6,9 +6,10 @@ The code is written in English. Each file in languages/ maps those texts to anot
 """
 import json
 import re
-from pathlib import Path
 
-FOLDER = Path(__file__).with_name("languages")
+import paths
+
+FOLDER = paths.APP / "languages"
 
 _table = {}
 

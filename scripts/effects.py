@@ -18,11 +18,12 @@ import cv2
 import moderngl
 import numpy as np
 
+import paths
 from border import rgb, valid_color
 from face import FaceTracker, flat_mesh, mask_size
 from i18n import tr
 
-FOLDER = Path(__file__).with_name("shaders")
+FOLDER = paths.APP / "shaders"
 USER_FOLDER = None  # effects of the person using the app, kept outside of it
 # menu order, always from the most technical to the silliest; shaders may use any other name
 CATEGORIES = ("Enhance", "Colors", "Light and Lens", "Face", "Retro", "Fun", "Funny Face")

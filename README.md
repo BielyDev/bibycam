@@ -11,8 +11,8 @@ Use an Android phone's camera as a webcam on Windows, over USB or Wi-Fi, with no
 - Mirroring and flashlight
 - GLSL effects on the graphics card: noise reduction, sharpen, bloom, vignette, Color Ramp and more
 - Zoom, flashlight, rotation and adjustments change live; camera, quality and fps reopen the camera while keeping the last image
-- Output through the OBS Virtual Camera, for Discord, Zoom, etc.
-- Clean window to capture in OBS
+- Virtual webcam for Discord, Zoom and other apps
+- Clean window, with only the image, to capture in streaming programs
 - Profiles: two built in (Live and Natural) plus your own, with camera, quality, fps, rotation, zoom, image, border and effects, saved automatically
 - Photos and videos with the effects included, saved in the BiByCam folders inside Pictures and Videos (the videos have no sound)
 - Themes (Apricot, Dark, Light and BiByTuber) and languages (English, Português and Español)
@@ -21,18 +21,23 @@ Use an Android phone's camera as a webcam on Windows, over USB or Wi-Fi, with no
 ## Requirements
 
 - Windows 10 or 11
-- Phone with Android 12 or newer and **USB debugging** turned on
-- [Python 3.12+](https://www.python.org/downloads/) with the `py` launcher
-- [scrcpy](https://github.com/Genymobile/scrcpy), installed with Scoop or with its folder in the `PATH`
-- [OBS Studio](https://obsproject.com/), which provides the virtual webcam
+- Phone with Android 12 or newer and **USB debugging** turned on. iPhones are not supported.
+
+The Windows package already includes everything needed to use the phone's camera.
 
 ## How to use
 
-1. Connect the phone over USB and accept the debugging prompt.
-2. Open `BiByCam.bat`. The first time, or when `requirements.txt` changes, it prepares the environment in `%USERPROFILE%\.bibycam`.
-3. In your video app, choose **OBS Virtual Camera**.
+1. Extract the whole package zip and open `BiByCam.exe`.
+2. Connect the phone over USB and accept the debugging prompt.
 
-For streaming, click **Open a clean window for OBS** and add a **Window Capture** in OBS. The window cannot be minimized.
+Windows may warn that the app is from an unknown publisher, because the `.exe` is not digitally signed.
+
+Settings and profiles are kept in `%APPDATA%\BiByCam`, so you can update the app by replacing its folder.
+
+## Using the image in other apps
+
+- **OBS Studio:** click **Open a clean window for OBS** and add a **Window Capture** in OBS. The window cannot be minimized.
+- **Discord, Zoom and others:** BiByCam sends the image to the virtual webcam that comes with [OBS Studio](https://obsproject.com/). With OBS installed, choose **OBS Virtual Camera** in the app; OBS does not need to be open. Without it, everything else keeps working.
 
 ## Wi-Fi connection (experimental)
 
@@ -84,16 +89,38 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 | Message | What to do |
 |---|---|
 | The camera is in use | Close scrcpy, DroidCam or Phone Link |
-| Virtual camera busy | Stop the virtual camera in OBS |
+| Virtual camera busy | Stop the virtual camera in the other program that is using it, such as OBS |
 | Connect the phone with the USB cable | Check the cable and USB debugging |
+| Windows says `adb.exe` is in use when you replace or delete the app folder | Close BiByCam and end `adb.exe` in the Task Manager |
 
 ## Limitations
 
-- The app has only been tested on a Galaxy A54. It should adapt to other phones by itself, but there may be differences.
+- The app has only been tested on one phone model. It should adapt to others by itself, but there may be differences.
 - Some manufacturers do not make every camera, resolution or fps available to other apps.
 - If a camera or quality is missing, use **Detect the cameras again** in the settings.
 
-## Code
+## Running from the source code
+
+You need [Python 3.12+](https://www.python.org/downloads/) with the `py` launcher and [scrcpy](https://github.com/Genymobile/scrcpy), installed with Scoop or with its folder in the `PATH`. Open `BiByCam.bat`: the first time, or when `requirements.txt` changes, it prepares the environment in `%USERPROFILE%\.bibycam`.
+
+To build the Windows package, use a Python environment of its own:
+
+```
+pip install -r requirements.txt pyinstaller
+python scripts/build.py
+```
+
+The zip is created in the `dist` folder.
+
+## Folders
+
+- `scripts/`: the code
+- `shaders/`: the effects
+- `languages/`: the translations
+- `models/`: the face model
+- `images/`: the icon
+
+In `scripts/`:
 
 - `bibycam.py`: interface
 - `capture.py`: phone connection, decoding, image adjustments and virtual webcam
@@ -106,9 +133,11 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 - `theme.py`: colors and styles of each theme
 - `i18n.py`: interface languages
 - `legacy.py`: converts settings from older versions
+- `paths.py`: where the app's files and the settings are
+- `build.py`: builds the Windows package
 
 ## License
 
 [GPL v3](LICENSE) or later, without any warranty. The components used and their licenses are listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-Capturing on the phone uses the [scrcpy](https://github.com/Genymobile/scrcpy) server, which is not included in this repository. This project is not affiliated with scrcpy or OBS Studio.
+Capturing on the phone uses the [scrcpy](https://github.com/Genymobile/scrcpy) server, which is included in the Windows package but not in this repository. This project is not affiliated with scrcpy or OBS Studio.
