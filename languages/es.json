@@ -194,5 +194,13 @@
   "Color": "Colores",
   "Light and Lens": "Luz y lente",
   "Retro": "Retro",
-  "Other": "Otros"
+  "Other": "Otros",
+  "Face": "Rostro",
+  "Smooth Skin": "Piel lisa",
+  "Natural texture": "Textura natural",
+  "Glow": "Luminosidad",
+  "Lipstick": "Labial",
+  "Shine": "Brillo labial",
+  "Whiten Teeth": "Blanquear dientes",
+  "Face detection is not available: {error}": "La detección de rostro no está disponible: {error}"
 }

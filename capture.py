@@ -506,14 +506,20 @@ class Webcam:
 # ---------------------------------------------------------------- output
 
 class Output:
-    """Apply effects and border and deliver the image. Lives as long as the app is open."""
+    """Apply effects and border and deliver the image. Lives as long as the app is open.
+
+    Finding the face is a step of its own: it works on the next frame while this one is drawn.
+    """
 
     def __init__(self, webcam):
         self.webcam = webcam
         self.errors = {}  # shader errors, by file
+        self._gpu = effects.Renderer()
         self._pending, self._arrived, self._stopping = None, threading.Event(), False
-        self._thread = threading.Thread(target=self._run, daemon=True)
-        self._thread.start()
+        self._ready, self._ready_arrived = None, threading.Event()
+        self._threads = [threading.Thread(target=t, daemon=True) for t in (self._run, self._find_faces)]
+        for t in self._threads:
+            t.start()
 
     def send(self, engine, img, cfg):
         self._pending = engine, img, cfg  # only the latest: avoids building up delay
@@ -522,11 +528,11 @@ class Output:
     def close(self):
         self._stopping = True
         self._arrived.set()
-        self._thread.join(3)
+        self._ready_arrived.set()
+        for t in self._threads:
+            t.join(3)
 
-    def _run(self):
-        gpu, painter = effects.Renderer(), border.BorderPainter()
-        gpu.prepare()
+    def _find_faces(self):
         while True:
             self._arrived.wait()
             self._arrived.clear()
@@ -535,7 +541,26 @@ class Output:
             engine, img, cfg = self._pending
             if engine.stopping.is_set():
                 continue
-            img = painter.apply(gpu.apply(img, cfg["effects"]), cfg)
+            try:
+                face = self._gpu.find_face(img, cfg["effects"])
+            except Exception as e:
+                self._gpu.face.error = str(e) or type(e).__name__
+                face = None, 0.0
+            self._ready = engine, img, cfg, face
+            self._ready_arrived.set()
+
+    def _run(self):
+        gpu, painter = self._gpu, border.BorderPainter()
+        gpu.prepare()
+        while True:
+            self._ready_arrived.wait()
+            self._ready_arrived.clear()
+            if self._stopping:
+                break
+            engine, img, cfg, face = self._ready
+            if engine.stopping.is_set():
+                continue
+            img = painter.apply(gpu.apply(img, cfg["effects"], face), cfg)
             self.errors = gpu.errors
             if not engine.stopping.is_set():
                 self.webcam.send(img)

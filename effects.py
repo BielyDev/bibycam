@@ -9,6 +9,7 @@ Lines like these become controls in the panel:
     uniform vec3 tint; // Color = #ff8800
 """
 import re
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,10 +19,12 @@ import moderngl
 import numpy as np
 
 from border import rgb, valid_color
+from face import FaceTracker, mask_size
 from i18n import tr
 
 FOLDER = Path(__file__).with_name("shaders")
-CATEGORIES = ("Enhance", "Color", "Light and Lens", "Retro")  # menu order; shaders may use any other name
+# menu order; shaders may use any other name
+CATEGORIES = ("Enhance", "Face", "Color", "Light and Lens", "Retro")
 OTHER = "Other"
 
 VERTEX_SHADER = """#version 330
@@ -39,6 +42,8 @@ void main() { color = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).bgr, 1.0); }"
 SHADER_HEADER = """#version 330
 uniform sampler2D iChannel0;  // image
 uniform sampler2D iPrevious;  // this effect's result on the previous frame
+uniform sampler2D iFace;  // face areas: skin, lips, inside of the mouth, eyes
+uniform float iFaceWidth;  // in pixels, 0 without a face
 uniform vec3 iResolution;
 uniform float iTime;
 uniform float iTimeDelta;
@@ -184,6 +189,8 @@ class Renderer:
         self.started = self.before = time.monotonic()
         self.frame_count = 0
         self.check_at = 0.0
+        self.face = FaceTracker()
+        self.face_lock = threading.Lock()
 
     def prepare(self):
         """Open the graphics card before the first use, which can be slow."""
@@ -196,12 +203,24 @@ class Renderer:
         self.close()
         self.errors = {"": tr("The graphics card rejected the effects: {error}").format(error=error)[:200]}
 
-    def apply(self, img, items):
+    def _uses_face(self, file):
+        prog = self.programs.get(file, (None, None))[1]
+        return bool(prog) and "iFace" in prog
+
+    def find_face(self, img, items):
+        """(mask, face width) for apply(). May run in another thread, ahead of the frame being drawn."""
+        if not any(e["enabled"] and self._uses_face(e["file"]) for e in items):
+            return None, 0.0
+        with self.face_lock:
+            return self.face.mask(img)
+
+    def apply(self, img, items, face=None):
+        """Apply the effects. Without the result of find_face(), look for the face here."""
         active_effects = [(i, e) for i, e in enumerate(items) if e["enabled"]]
         if not active_effects or (self.ctx is None and "" in self.errors):
             return img
         try:
-            return self._render(img, active_effects)
+            return self._render(img, active_effects, face)
         except Exception as e:
             self._give_up(e)
             return img
@@ -223,6 +242,10 @@ class Renderer:
         self.size = size
         self.input_texture = self.ctx.texture(size, 3, alignment=1)
         self.input_texture.repeat_x = self.input_texture.repeat_y = False
+        self.face_texture = self.ctx.texture(mask_size(*size), 4, alignment=1)
+        self.face_texture.repeat_x = self.face_texture.repeat_y = False
+        self.face_texture.write(bytes(self.face_texture.width * self.face_texture.height * 4))
+        self.face_drawn = False
         self.swap = [self._texture(), self._texture()]
         self.final = self._texture("f1")
         self.buffer = np.empty((size[1], size[0], 4), np.uint8)
@@ -233,6 +256,7 @@ class Renderer:
                 f.release()
                 t.release()
             self.input_texture.release()
+            self.face_texture.release()
         self.history, self.size = {}, None
 
     def _program(self, file, check):
@@ -264,7 +288,17 @@ class Renderer:
         self.programs[file] = shader, prog, vao
         return prog, vao
 
-    def _render(self, img, active_effects):
+    def _use_mask(self, mask, width):
+        """Send the face mask of this frame to the graphics card. Returns the face width."""
+        if mask is not None:
+            self.face_texture.write(np.ascontiguousarray(mask[::-1]))  # effects see Y pointing up
+        elif self.face_drawn:
+            self.face_texture.write(bytes(self.face_texture.width * self.face_texture.height * 4))
+        self.face_drawn = mask is not None
+        self.face_texture.use(2)
+        return width
+
+    def _render(self, img, active_effects, face):
         if self.ctx is None:
             self._open()
         height, width = img.shape[:2]
@@ -276,9 +310,19 @@ class Renderer:
             self.check_at = now + 0.5
         default = {"iResolution": (width, height, 1.0), "iTime": now - self.started,
                   "iTimeDelta": now - self.before, "iFrame": self.frame_count,
-                  "iChannel0": 0, "iPrevious": 1}
+                  "iChannel0": 0, "iPrevious": 1, "iFace": 2, "iFaceWidth": 0.0}
         self.before = now
         self.frame_count += 1
+
+        programs = [self._program(effect["file"], check) for _, effect in active_effects]
+        face_files = [effect["file"] for (_, effect), (prog, _) in zip(active_effects, programs)
+                      if prog and "iFace" in prog]
+        if face_files:
+            face = face or self.find_face(img, [e for _, e in active_effects])
+            default["iFaceWidth"] = self._use_mask(*face)
+            if self.face.error:
+                message = tr("Face detection is not available: {error}").format(error=self.face.error)[:200]
+                self.errors = {**self.errors, **dict.fromkeys(face_files, message)}
 
         self.input_texture.write(img)
         self.input_texture.use(0)
@@ -286,8 +330,7 @@ class Renderer:
         self.vao_copia.render(moderngl.TRIANGLES, 3)
         source, turn = self.swap[0][0], 1
         used = set()
-        for position, effect in active_effects:
-            prog, vao = self._program(effect["file"], check)
+        for (position, effect), (prog, vao) in zip(active_effects, programs):
             if not prog:
                 continue
             shader = self.programs[effect["file"]][0]
@@ -325,6 +368,8 @@ class Renderer:
         return cv2.cvtColor(self.buffer, cv2.COLOR_BGRA2BGR)
 
     def close(self):
+        with self.face_lock:
+            self.face.close()
         if self.ctx:
             try:
                 self._release_textures()
