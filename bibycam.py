@@ -93,6 +93,9 @@ def icon(name, color, active_color=None, disabled="#5c5e66"):
 
 
 def app_icon():
+    camera = QIcon(os.path.join(os.path.dirname(__file__), "BiByCam.ico"))
+    if camera.availableSizes():
+        return camera
     pm = QPixmap(64, 64)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
