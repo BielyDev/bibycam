@@ -8,7 +8,7 @@ import threading
 
 import cv2
 from PySide6.QtCore import (
-    QByteArray, QLibraryInfo, QPointF, QRectF, QSize, Qt, QTimer, QTranslator, QUrl, Signal)
+    QByteArray, QEvent, QLibraryInfo, QPointF, QRectF, QSize, Qt, QTimer, QTranslator, QUrl, Signal)
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
@@ -696,6 +696,8 @@ class MainWindow(QWidget):
         self.seen, self._state = -1, None  # draw everything again
         self.sync()
         self.show_state()
+        for _ in range(4):  # settle the nested layouts now, so they do not show squeezed for a moment
+            app.sendPostedEvents(None, QEvent.Type.LayoutRequest.value)
         paint_title_bar(self)
         paint_title_bar(self.clean_window)
 
