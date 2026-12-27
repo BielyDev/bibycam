@@ -34,7 +34,7 @@ from recorder import Recorder, save_photo
 from theme import C
 
 NAME = "BiByCam"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 WEBSITE = "https://bielydev.itch.io/bibycam"
 SUPPORT = "https://ko-fi.com/biely"
 
