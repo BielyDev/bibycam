@@ -8,10 +8,11 @@ Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca 
 - Brilho, gama, contraste, saturação e temperatura em tempo real
 - Zoom da própria câmera, até cerca de 4×
 - Espelhamento e lanterna
+- Efeitos em GLSL na placa de vídeo: redução de ruído, nitidez, bloom, vinheta, granulado e outros
 - Zoom, lanterna, rotação e ajustes mudam ao vivo; câmera, qualidade e fps reabrem a câmera mantendo a última imagem
 - Saída pela OBS Virtual Camera, para Discord, Zoom etc.
 - Janela limpa para capturar no OBS
-- Perfis: dois prontos (Live e Natural) e os que você criar, com câmera, qualidade, fps, rotação, zoom e imagem
+- Perfis: dois prontos (Live e Natural) e os que você criar, com câmera, qualidade, fps, rotação, zoom, imagem e efeitos
 - Último estado salvo automaticamente
 
 ## Requisitos
@@ -30,6 +31,28 @@ Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca 
 
 Para usar em uma live, clique no botão **Abrir janela limpa para o OBS** e adicione uma **Captura de janela** no OBS. A janela não pode ficar minimizada.
 
+## Criar um efeito
+
+Salve um arquivo `.glsl` na pasta `shaders` e adicione pelo **+** em **EFEITOS**. O formato é o do Shadertoy:
+
+```glsl
+// Nome que aparece no painel
+uniform float forca; // Força [0, 1] = 0.5
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;
+    vec3 c = texture(iChannel0, uv).rgb;
+    fragColor = vec4(mix(c, 1.0 - c, forca), 1.0);
+}
+```
+
+- Cada `uniform float` vira um controle. O comentário define nome, mínimo, máximo e valor padrão.
+- `iChannel0` é a imagem da câmera, já com os efeitos anteriores da lista.
+- `iAnterior` é o resultado deste efeito no quadro anterior.
+- Também existem `iResolution`, `iTime`, `iTimeDelta`, `iFrame` e `iMouse` (sempre zero).
+- Ao salvar o arquivo, a imagem atualiza. Se houver erro, ele aparece no painel e a última versão boa continua valendo.
+- Shaders do Shadertoy com várias etapas (Buffer A, B...) ou outras texturas não funcionam.
+
 ## Problemas comuns
 
 | Mensagem | O que fazer |
@@ -45,6 +68,7 @@ Os números das câmeras e as resoluções foram definidos para um Galaxy A54. E
 ## Código
 
 - `captura.py`: conexão com o celular, decodificação, ajustes de imagem e webcam virtual
+- `efeitos.py`: leitura e execução dos shaders
 - `camera_celular.py`: interface
 
 ## Créditos

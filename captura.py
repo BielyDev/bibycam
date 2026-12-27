@@ -20,6 +20,8 @@ import pyvirtualcam
 from av.codec.hwaccel import HWAccel
 from av.video.reformatter import VideoReformatter
 
+import efeitos
+
 CONFIG = Path(__file__).with_name("config.json")
 PERFIS = Path(__file__).with_name("perfis.json")
 SEM_JANELA = subprocess.CREATE_NO_WINDOW
@@ -49,10 +51,10 @@ ZOOM_PASSO = 1 + 1 / 16  # o servidor do scrcpy anda nestes passos
 ZOOM_MAX = 23  # passos; cerca de 4x
 PADRAO = dict(
     camera="Traseira aberta", qualidade="1440p 4:3", fps="30",
-    espelhar=True, girar="0", lanterna=False, webcam=True, zoom=0, perfil="Live", **VISUAL_LIVE,
+    espelhar=True, girar="0", lanterna=False, webcam=True, zoom=0, perfil="Live", efeitos=[], **VISUAL_LIVE,
 )
 # o que um perfil salvo guarda; lanterna e webcam ficam de fora de proposito
-CHAVES_PERFIL = ("camera", "qualidade", "fps", "girar", "espelhar", "zoom", *AJUSTES)
+CHAVES_PERFIL = ("camera", "qualidade", "fps", "girar", "espelhar", "zoom", "efeitos", *AJUSTES)
 
 
 def qualidades_da(camera):
@@ -72,6 +74,7 @@ def validar(salvo):
     if cfg["girar"] not in ("0", "90", "180", "270"):
         cfg["girar"] = "0"
     cfg["zoom"] = min(max(cfg["zoom"], 0), ZOOM_MAX)
+    cfg["efeitos"] = efeitos.validar(cfg["efeitos"])
     for nome, (_, minimo, maximo) in AJUSTES.items():
         cfg[nome] = min(max(cfg[nome], minimo), maximo)
     return cfg
@@ -393,6 +396,46 @@ class Webcam:
         self.estado = "desligada"
 
 
+# ---------------------------------------------------------------- saida
+
+class Saida:
+    """Aplica os efeitos e entrega a imagem. Vive enquanto o programa estiver aberto."""
+
+    def __init__(self, webcam):
+        self.webcam = webcam
+        self.erros = {}  # erros dos shaders, por arquivo
+        self._vez, self._chegou, self._fim = None, threading.Event(), False
+        self._thread = threading.Thread(target=self._rodar, daemon=True)
+        self._thread.start()
+
+    def enviar(self, motor, img, lista):
+        self._vez = motor, img, lista  # so o mais recente: evita acumular atraso
+        self._chegou.set()
+
+    def fechar(self):
+        self._fim = True
+        self._chegou.set()
+        self._thread.join(3)
+
+    def _rodar(self):
+        placa = efeitos.Processador()
+        placa.preparar()
+        while True:
+            self._chegou.wait()
+            self._chegou.clear()
+            if self._fim:
+                break
+            motor, img, lista = self._vez
+            if motor.parar.is_set():
+                continue
+            img = placa.aplicar(img, lista)
+            self.erros = placa.erros
+            if not motor.parar.is_set():
+                self.webcam.enviar(img)
+                motor.entregar(img)
+        placa.fechar()
+
+
 # ---------------------------------------------------------------- motor
 
 class Motor:
@@ -402,13 +445,14 @@ class Motor:
     O motor anterior so e parado quando este ja esta pronto para abrir a camera.
     """
 
-    def __init__(self, cfg, webcam, anterior=None, opcoes=None):
+    def __init__(self, cfg, destino, anterior=None, opcoes=None):
         self.cfg, self.ajuste = dict(cfg), montar_ajuste(cfg)
-        self.webcam, self.anterior, self.opcoes = webcam, anterior, opcoes
+        self.destino, self.anterior, self.opcoes = destino, anterior, opcoes
         self.parar = threading.Event()
         self.quadro, self.numero = None, 0
         self.bruto, self.chegou, self.falha_ajuste = None, threading.Event(), None
         self.erro, self.saida, self.fps = None, None, 0
+        self.contagem, self.inicio = 0, time.monotonic()
         self.celular = None
         self.thread = threading.Thread(target=self._rodar, daemon=True)
         self.thread.start()
@@ -416,6 +460,16 @@ class Motor:
     def atualizar(self, cfg):
         self.ajuste = montar_ajuste(cfg)
         self.cfg = dict(cfg)
+
+    def entregar(self, img):
+        """Recebe de volta a imagem pronta, ja com os efeitos."""
+        self.quadro, self.saida = img, (img.shape[1], img.shape[0])
+        self.numero += 1
+        self.contagem += 1
+        agora = time.monotonic()
+        if agora - self.inicio >= 1:
+            self.fps = round(self.contagem / (agora - self.inicio))
+            self.contagem, self.inicio = 0, agora
 
     def encerrar(self):
         self.parar.set()
@@ -504,7 +558,6 @@ class Motor:
         """Aplica os ajustes em paralelo com a decodificacao."""
         try:
             conversor = VideoReformatter()
-            contagem, inicio = 0, time.monotonic()
             while True:
                 self.chegou.wait()
                 self.chegou.clear()
@@ -513,14 +566,7 @@ class Motor:
                 frame, cfg = self.bruto, self.cfg
                 saida = tamanho_saida(frame.width, frame.height, cfg["girar"])
                 img = processar(frame, saida, cfg, self.ajuste, conversor)
-                self.webcam.enviar(img)
-                self.quadro, self.saida = img, saida
-                self.numero += 1
+                self.destino.enviar(self, img, cfg["efeitos"])
                 self._controlar(celular, cfg)
-                contagem += 1
-                agora = time.monotonic()
-                if agora - inicio >= 1:
-                    self.fps = round(contagem / (agora - inicio))
-                    contagem, inicio = 0, agora
         except Exception as e:
             self.falha_ajuste = e

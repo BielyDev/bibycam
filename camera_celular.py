@@ -1,5 +1,6 @@
 """Camera do Celular: interface."""
 import ctypes
+import os
 import sys
 
 import cv2
@@ -7,12 +8,14 @@ from PySide6.QtCore import QByteArray, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QButtonGroup, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel,
-    QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider, QToolButton, QVBoxLayout, QWidget)
+    QAbstractButton, QApplication, QButtonGroup, QComboBox, QDialog, QFrame, QHBoxLayout,
+    QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
+    QToolButton, QVBoxLayout, QWidget)
 
+import efeitos
 from captura import (
     AJUSTES, CAMERAS, CHAVES_PERFIL, CONFIG, PERFIS, QUALIDADES, VISUAL_LIVE, ZOOM_MAX,
-    ZOOM_PASSO, Motor, Webcam, carregar_config, carregar_perfis, gravar, qualidades_da,
+    ZOOM_PASSO, Motor, Saida, Webcam, carregar_config, carregar_perfis, gravar, qualidades_da,
     tamanho_saida)
 
 FUNDO, LATERAL, CENTRO, REALCE = "#1e1f22", "#2b2d31", "#313338", "#404249"
@@ -60,6 +63,7 @@ QMenu {{ background: #111214; border: 1px solid {FUNDO}; padding: 6px; }}
 QMenu::item {{ padding: 8px 14px; border-radius: 4px; }}
 QMenu::item:selected {{ background: {DESTAQUE}; color: #ffffff; }}
 QMenu::separator {{ height: 1px; background: {REALCE}; margin: 4px 6px; }}
+#cartao {{ background: #232428; border-radius: 8px; }}
 #lupa {{ background: transparent; border: none; border-radius: 6px; }}
 #lupa:hover {{ background: {REALCE}; }}
 #desligar {{ background: {VERMELHO}; border: none; border-radius: 24px; }}
@@ -212,17 +216,19 @@ class Interruptor(QAbstractButton):
 
 
 class Deslizante(QSlider):
-    """Barra preenchida a partir do zero; dois cliques zeram."""
+    """Barra preenchida a partir do zero; dois cliques voltam ao padrao."""
 
     MARGEM = 8
 
-    def __init__(self, minimo, maximo, pagina=10):
+    def __init__(self, minimo, maximo, pagina=10, padrao=0):
         super().__init__(Qt.Orientation.Horizontal)
+        self.padrao = padrao
         self.setRange(minimo, maximo)
         self.setPageStep(pagina)
         self.setFixedHeight(22)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("Dois cliques para zerar")
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setToolTip("Dois cliques para voltar ao padrão")
 
     def _x(self, valor):
         fracao = (valor - self.minimum()) / (self.maximum() - self.minimum())
@@ -244,7 +250,7 @@ class Deslizante(QSlider):
         e.accept()
 
     def mouseDoubleClickEvent(self, _e):
-        self.setValue(0)
+        self.setValue(self.padrao)
 
     def wheelEvent(self, e):
         e.ignore()  # deixa o painel rolar sem mexer no ajuste
@@ -253,7 +259,7 @@ class Deslizante(QSlider):
         with QPainter(self) as p:
             p.setRenderHint(QPainter.RenderHint.Antialiasing)
             p.setPen(Qt.PenStyle.NoPen)
-            meio, x, zero = self.height() / 2, self._x(self.value()), self._x(0)
+            meio, x, zero = self.height() / 2, self._x(self.value()), self._x(max(self.minimum(), 0))
             p.setBrush(QColor("#4e5058"))
             p.drawRoundedRect(QRectF(self.MARGEM, meio - 3, self.width() - 2 * self.MARGEM, 6), 3, 3)
             p.setBrush(QColor(DESTAQUE))
@@ -338,6 +344,7 @@ class Janela(QWidget):
             self.cfg["perfil"] = ""
         self.webcam = Webcam()
         self.webcam.ligar(self.cfg["webcam"])
+        self.saida = Saida(self.webcam)
         # motor: o pedido mais recente; no_ar: o que esta fornecendo imagem
         self.motor = self.ultimo_motor = self.no_ar = None
         self.visto = -1
@@ -365,9 +372,12 @@ class Janela(QWidget):
             b.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.setFocus()
+        self.vigia = QTimer(self, interval=700)  # percebe shaders editados fora daqui
+        self.vigia.timeout.connect(self.mostrar_efeitos)
         self.sincronizar()
         self.iniciar()
         self.relogio.start()
+        self.vigia.start()
 
     # ---- montagem
 
@@ -610,6 +620,23 @@ class Janela(QWidget):
             a.addWidget(s)
         a.addSpacing(8)
 
+        topo = QHBoxLayout()
+        topo.addWidget(rotulo("EFEITOS", "secao"))
+        topo.addStretch()
+        self.b_efeito = self._lupa("novo", "Adicionar efeito")
+        self.b_efeito.clicked.connect(lambda: self.menu_efeitos().popup(
+            self.b_efeito.mapToGlobal(self.b_efeito.rect().bottomLeft())))
+        topo.addWidget(self.b_efeito)
+        a.addLayout(topo)
+        self.l_efeitos = rotulo("", "apagado")
+        self.l_efeitos.setWordWrap(True)
+        a.addWidget(self.l_efeitos)
+        self.lista_efeitos = QVBoxLayout()
+        self.lista_efeitos.setSpacing(8)
+        a.addLayout(self.lista_efeitos)
+        self.cartoes, self._forma_efeitos = [], None
+        a.addSpacing(8)
+
         a.addWidget(rotulo("SAÍDA", "secao"))
         linha = QHBoxLayout()
         linha.addWidget(QLabel("Webcam virtual"))
@@ -650,6 +677,7 @@ class Janela(QWidget):
             barra.setValue(round(c[nome] * 100))
             barra.blockSignals(False)
             self.valores[nome].setText(f"{c[nome]:+.2f}" if c[nome] else "0")
+        self.mostrar_efeitos()
         for nome, b in self.b_perfis.items():
             ativo = nome == c["perfil"]
             mudado = ativo and self.perfil_mudou(nome)
@@ -689,6 +717,122 @@ class Janela(QWidget):
             novo["qualidade"] = "1440p 16:9"
         self.mudar_varios(novo, True)
 
+    # ---- efeitos
+
+    def menu_efeitos(self):
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        for shader in efeitos.listar():
+            menu.addAction(shader.nome, lambda s=shader: self.mudar(
+                "efeitos", [*self.cfg["efeitos"], efeitos.novo(s)]))
+        menu.addSeparator()
+        menu.addAction("Abrir pasta de shaders", self.abrir_pasta)
+        return menu
+
+    def abrir_pasta(self):
+        efeitos.PASTA.mkdir(exist_ok=True)
+        os.startfile(efeitos.PASTA)
+
+    def mudar_efeito(self, i, **valores):
+        lista = list(self.cfg["efeitos"])
+        lista[i] = {**lista[i], **valores}
+        self.mudar("efeitos", lista)
+
+    def mover_efeito(self, i, para):
+        lista = list(self.cfg["efeitos"])
+        lista.insert(para, lista.pop(i))
+        self.mudar("efeitos", lista)
+
+    def menu_efeito(self, i):
+        lista = self.cfg["efeitos"]
+        shader = efeitos.ler(lista[i]["arquivo"])
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        menu.addAction("Mover para cima", lambda: self.mover_efeito(i, i - 1)).setEnabled(i > 0)
+        menu.addAction("Mover para baixo", lambda: self.mover_efeito(i, i + 1)).setEnabled(i < len(lista) - 1)
+        if shader:
+            menu.addAction("Voltar ao padrão", lambda: self.mudar_efeito(
+                i, valores=efeitos.novo(shader)["valores"]))
+        menu.addSeparator()
+        menu.addAction("Remover", lambda: self.mudar(
+            "efeitos", [e for n, e in enumerate(self.cfg["efeitos"]) if n != i]))
+        return menu
+
+    def mostrar_efeitos(self):
+        """Atualiza os cartoes; so os refaz quando a lista ou um arquivo muda."""
+        lista = self.cfg["efeitos"]
+        shaders = [efeitos.ler(e["arquivo"]) for e in lista]
+        forma = [(e["arquivo"], s and s.nome, s and s.controles) for e, s in zip(lista, shaders)]
+        if forma != self._forma_efeitos:
+            self._forma_efeitos = forma
+            for cartao, *_ in self.cartoes:
+                self.lista_efeitos.removeWidget(cartao)
+                cartao.hide()
+                cartao.deleteLater()
+            self.cartoes = [self._cartao(i, e, s) for i, (e, s) in enumerate(zip(lista, shaders))]
+            for cartao, *_ in self.cartoes:
+                self.lista_efeitos.addWidget(cartao)
+        for e, (_, chave, barras, _erro) in zip(lista, self.cartoes):
+            chave.setChecked(e["ligado"])
+            for controle, barra, numero in barras:
+                v = efeitos.valor(e, controle)
+                barra.blockSignals(True)
+                barra.setValue(round((v - controle.minimo) / (controle.maximo - controle.minimo) * 100))
+                barra.blockSignals(False)
+                numero.setText(f"{v:.0f}" if controle.maximo - controle.minimo > 10 else f"{v:.2f}")
+        self.mostrar_erros_efeitos()
+
+    def _cartao(self, i, efeito, shader):
+        cartao = QFrame(objectName="cartao")
+        c = QVBoxLayout(cartao)
+        c.setContentsMargins(12, 8, 8, 8)
+        c.setSpacing(4)
+        topo = QHBoxLayout()
+        nome = QLabel(shader.nome if shader else efeito["arquivo"])
+        nome.setStyleSheet("font-weight: 600;")
+        chave = Interruptor()
+        chave.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        chave.setAccessibleName(f"Ligar {nome.text()}")
+        chave.clicked.connect(lambda v: self.mudar_efeito(i, ligado=v))
+        mais = self._lupa("opcoes", f"Opções de {nome.text()}")
+        mais.clicked.connect(lambda: self.menu_efeito(i).popup(mais.mapToGlobal(mais.rect().bottomLeft())))
+        topo.addWidget(nome, 1)
+        topo.addWidget(chave)
+        topo.addWidget(mais)
+        c.addLayout(topo)
+        erro = rotulo("", "erro")
+        erro.setWordWrap(True)
+        erro.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        c.addWidget(erro)
+        barras = []
+        for controle in shader.controles if shader else ():
+            linha = QHBoxLayout()
+            linha.setContentsMargins(0, 0, 6, 0)
+            linha.addWidget(rotulo(controle.rotulo, "apagado"))
+            linha.addStretch()
+            numero = rotulo("", "valor")
+            linha.addWidget(numero)
+            c.addLayout(linha)
+            faixa = controle.maximo - controle.minimo
+            barra = Deslizante(0, 100, padrao=round((controle.padrao - controle.minimo) / faixa * 100))
+            barra.setAccessibleName(f"{nome.text()}: {controle.rotulo}")
+            barra.valueChanged.connect(lambda v, k=controle, f=faixa: self.mudar_efeito(i, valores={
+                **self.cfg["efeitos"][i]["valores"], k.nome: round(k.minimo + v / 100 * f, 4)}))
+            c.addWidget(barra)
+            barras.append((controle, barra, numero))
+        return cartao, chave, barras, erro
+
+    def mostrar_erros_efeitos(self):
+        erros = self.saida.erros
+        geral = erros.get("", "")
+        self.l_efeitos.setText(geral or ("" if self.cfg["efeitos"] else "Clique no + para adicionar."))
+        self.l_efeitos.setVisible(bool(self.l_efeitos.text()))
+        for e, (*_, erro) in zip(self.cfg["efeitos"], self.cartoes):
+            texto = erros.get(e["arquivo"], "") if e["ligado"] else ""
+            if erro.text() != texto or erro.isHidden() == bool(texto):
+                erro.setText(texto)
+                erro.setVisible(bool(texto))
+
     # ---- perfis
 
     def perfil_mudou(self, nome):
@@ -709,7 +853,7 @@ class Janela(QWidget):
 
     def novo_perfil(self):
         d = Dialogo(self, "Novo perfil", "Salvar",
-                    "Guarda a câmera, qualidade, fps, rotação, zoom e ajustes de imagem atuais.",
+                    "Guarda a câmera, qualidade, fps, rotação, zoom, ajustes de imagem e efeitos atuais.",
                     validar=self.erro_no_nome)
         if d.exec():
             self.guardar_perfil(d.nome())
@@ -755,7 +899,7 @@ class Janela(QWidget):
 
     def iniciar(self):
         # o novo motor para o anterior quando estiver pronto, sem travar a janela
-        self.motor = self.ultimo_motor = Motor(self.cfg, self.webcam, self.ultimo_motor, self.opcoes)
+        self.motor = self.ultimo_motor = Motor(self.cfg, self.saida, self.ultimo_motor, self.opcoes)
         self.mostrar_estado()
 
     def alternar(self):
@@ -833,12 +977,14 @@ class Janela(QWidget):
 
     def closeEvent(self, e):
         self.relogio.stop()
+        self.vigia.stop()
         self.salvar()
         self.hide()
         self.limpa.close()
         if self.ultimo_motor:
             self.ultimo_motor.encerrar()
             self.ultimo_motor.esperar(8)
+        self.saida.fechar()
         self.webcam.fechar()
         e.accept()
         QApplication.quit()
