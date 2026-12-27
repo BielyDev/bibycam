@@ -15,7 +15,7 @@ Use an Android phone's camera as a webcam on Windows, over USB or Wi-Fi, with no
 - Clean window, with only the image, to capture in streaming programs
 - Profiles: two built in (Live and Natural) plus your own, with camera, quality, fps, rotation, zoom, image, border and effects, saved automatically
 - Photos and videos with the effects included, saved in the BiByCam folders inside Pictures and Videos (the videos have no sound)
-- Themes (Apricot, Dark, Light and BiByTuber) and languages (English, Português and Español)
+- Themes (Apricot, Dark, Light and BiByTuber) and languages (English, Português, Español, Français, Deutsch, Italiano, Русский, 日本語, 한국어 and 简体中文)
 - Collapsible sections, and the last state is saved automatically
 
 ## Requirements

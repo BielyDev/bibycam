@@ -121,10 +121,10 @@ def use(key):
     C.__dict__.update(THEMES.get(key, THEMES[DEFAULT_THEME]))
 
 
-def stylesheet():
+def stylesheet(font="Segoe UI"):
     line = f"{C.outline or 1}px solid"
     return f"""
-QWidget {{ font-family: "Segoe UI"; font-size: 14px; font-weight: {C.weight}; color: {C.text}; }}
+QWidget {{ font-family: "Segoe UI", "{font}"; font-size: 14px; font-weight: {C.weight}; color: {C.text}; }}
 QToolTip {{ background: {C.menu}; color: {C.menu_text}; border: 1px solid {C.menu_border}; padding: 6px 8px; }}
 #root, #center {{ background: {C.center}; }}
 #sidebar, #list {{ background: {C.sidebar}; }}

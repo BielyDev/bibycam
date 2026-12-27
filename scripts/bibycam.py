@@ -605,7 +605,7 @@ class SettingsDialog(QDialog):
         self._button(f"{NAME} {VERSION}", tr("Website"), lambda: QDesktopServices.openUrl(QUrl(WEBSITE)),
                      tr("Free and open source, GPL v3 or later."))
         self._button(tr("Support the project"), "Ko-fi", lambda: QDesktopServices.openUrl(QUrl(SUPPORT)),
-                     tr("BiByCam is free. If you like it, you can buy me a coffee."))
+                     tr("BiByCam is free. If you like it, you can support me:"))
         for w in content.findChildren(QWidget):  # the style changes the sizes
             w.ensurePolished()
         self.d.invalidate()
@@ -633,7 +633,9 @@ class SettingsDialog(QDialog):
         texts.addStretch()
         texts.addWidget(QLabel(text))
         if detail:
-            texts.addWidget(label(detail, "muted"))
+            text_below = label(detail, "muted")
+            text_below.setWordWrap(True)  # some languages need two lines
+            texts.addWidget(text_below)
         texts.addStretch()
         row.addLayout(texts, 1)
         row.addWidget(widget)
@@ -735,7 +737,7 @@ class MainWindow(QWidget):
         if self.qt_texts.load(f"qtbase_{self.cfg['language']}",
                               QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
             app.installTranslator(self.qt_texts)
-        app.setStyleSheet(theme.stylesheet())
+        app.setStyleSheet(theme.stylesheet(i18n.font()))
 
         old, self.page = self.page, QWidget()
         base = QHBoxLayout(self.page)
@@ -1743,13 +1745,19 @@ class MainWindow(QWidget):
 
 def main():
     # group the window under its own icon in the taskbar
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(NAME)
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"BielyDev.{NAME}")
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setWindowIcon(app_icon())
     effects.USER_FOLDER = media_folder("Documents") / "Effects"
     window = MainWindow()
     window.show()
+
+    def resend_icon():
+        """If the app is still busy opening, the taskbar gives up and keeps a generic icon until it changes."""
+        app.setWindowIcon(QIcon())
+        app.setWindowIcon(app_icon())
+    QTimer.singleShot(1500, resend_icon)
     sys.exit(app.exec())
 
 

@@ -64,7 +64,7 @@ def add_licenses(folder):
 
 
 def main():
-    dist = ROOT / "dist"
+    dist = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "dist").resolve()  # an open app locks its folder
     PyInstaller.__main__.run([
         str(ROOT / "scripts/bibycam.py"), "--name", NAME, "--windowed", "--onedir", "--noconfirm", "--clean",
         "--icon", str(ROOT / "images/BiByCam.ico"), "--version-file", str(version_file()),

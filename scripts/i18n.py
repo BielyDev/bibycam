@@ -2,7 +2,7 @@
 """Interface languages.
 
 The code is written in English. Each file in languages/ maps those texts to another language;
-"language" holds the name shown in the settings. A missing text stays in English.
+"language" holds the name shown in the settings and "font", optional, the font for its characters. A missing text stays in English.
 """
 import json
 import re
@@ -32,6 +32,11 @@ def use(code):
     global _table
     _table = {} if code == "en" else {k: v for k, v in _read(FOLDER / f"{code}.json").items()
                                       if isinstance(v, str) and v}
+
+
+def font():
+    """Font for the characters that Segoe UI does not have. The same ideograms change between languages."""
+    return _table.get("font", "Segoe UI")
 
 
 def tr(text):
