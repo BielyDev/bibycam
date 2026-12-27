@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Efeitos em GLSL aplicados na placa de video.
 
 Cada arquivo de shaders/ e um efeito no estilo do Shadertoy (funcao mainImage).

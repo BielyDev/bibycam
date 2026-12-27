@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 config.json
 perfis.json
+aparelhos.json
 *.estragado.json
 *.tmp
 build/

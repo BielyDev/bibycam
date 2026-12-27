@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Captura da camera do celular (USB), ajustes de imagem e webcam virtual.
 
 Usa o servidor do scrcpy no celular. Requer scrcpy e OBS Studio instalados.
@@ -16,29 +17,17 @@ from pathlib import Path
 import av
 import cv2
 import numpy as np
-import pyvirtualcam
 from av.codec.hwaccel import HWAccel
 from av.video.reformatter import VideoReformatter
 
+import aparelho as aparelhos
 import efeitos
+from webcam_obs import Ausente, Ocupada, WebcamOBS
 
 CONFIG = Path(__file__).with_name("config.json")
 PERFIS = Path(__file__).with_name("perfis.json")
 SEM_JANELA = subprocess.CREATE_NO_WINDOW
 
-CAMERAS = {
-    "Traseira principal": 0,
-    "Traseira aberta": 2,
-    "Frontal": 1,
-}
-# (largura, altura, bitrate). Cada camera so aceita os tamanhos da sua lista.
-QUALIDADES = {
-    "4K 16:9": (3840, 2160, 60_000_000),
-    "1440p 16:9": (2560, 1440, 45_000_000),
-    "1080p 16:9": (1920, 1080, 30_000_000),
-    "1440p 4:3": (1920, 1440, 40_000_000),
-    "720p 16:9": (1280, 720, 15_000_000),
-}
 AJUSTES = {  # nome: (rotulo, minimo, maximo)
     "brilho": ("Brilho", -0.5, 0.5),
     "gama": ("Gama", -1.0, 1.0),
@@ -47,33 +36,32 @@ AJUSTES = {  # nome: (rotulo, minimo, maximo)
     "temperatura": ("Temperatura", -1.0, 1.0),
 }
 VISUAL_LIVE = dict(brilho=0.0, gama=-0.10, contraste=0.15, saturacao=-0.35, temperatura=0.0)
-ZOOM_PASSO = 1 + 1 / 16  # o servidor do scrcpy anda nestes passos
-ZOOM_MAX = 23  # passos; cerca de 4x
 PADRAO = dict(
-    camera="Traseira aberta", qualidade="1440p 4:3", fps="30",
+    camera="0", qualidade="1080p 16:9", fps="30",
     espelhar=True, girar="0", lanterna=False, webcam=True, zoom=0, perfil="Live", efeitos=[], **VISUAL_LIVE,
 )
 # o que um perfil salvo guarda; lanterna e webcam ficam de fora de proposito
 CHAVES_PERFIL = ("camera", "qualidade", "fps", "girar", "espelhar", "zoom", "efeitos", *AJUSTES)
 
 
-def qualidades_da(camera):
-    return [q for q in QUALIDADES if not (camera == "Frontal" and q.startswith("4K"))]
+# versoes antigas guardavam o nome da camera do Galaxy A54 em vez do numero
+NOMES_ANTIGOS = {"Traseira principal": "0", "Frontal": "1", "Traseira aberta": "2"}
 
 
 def validar(salvo):
-    """Completa com o padrao e corrige valores que nao servem."""
+    """Completa com o padrao e corrige valores que nao servem para nenhum celular.
+
+    O que depende da camera e ajustado depois, por aparelho.adaptar().
+    """
     cfg = dict(PADRAO)
     cfg.update({k: v for k, v in salvo.items() if k in PADRAO and type(v) is type(PADRAO[k])})
-    if cfg["camera"] not in CAMERAS:
-        cfg["camera"] = PADRAO["camera"]
-    if cfg["qualidade"] not in qualidades_da(cfg["camera"]):
-        cfg["qualidade"] = "1080p 16:9"
-    if cfg["fps"] not in ("15", "24", "30"):
+    cfg["camera"] = NOMES_ANTIGOS.get(cfg["camera"], cfg["camera"])
+    cfg["qualidade"] = cfg["qualidade"].strip() or PADRAO["qualidade"]
+    if cfg["fps"] not in aparelhos.FPS:
         cfg["fps"] = "30"
     if cfg["girar"] not in ("0", "90", "180", "270"):
         cfg["girar"] = "0"
-    cfg["zoom"] = min(max(cfg["zoom"], 0), ZOOM_MAX)
+    cfg["zoom"] = min(max(cfg["zoom"], -40), aparelhos.ZOOM_MAX)
     cfg["efeitos"] = efeitos.validar(cfg["efeitos"])
     for nome, (_, minimo, maximo) in AJUSTES.items():
         cfg[nome] = min(max(cfg[nome], minimo), maximo)
@@ -164,11 +152,12 @@ def processar(frame, saida, cfg, ajuste, conversor):
 
 
 class Decodificador:
-    def __init__(self):
+    def __init__(self, codec="h265"):
+        nome = {"h265": "hevc"}.get(codec, codec)
         try:
-            self.ctx = av.CodecContext.create("hevc", "r", hwaccel=HWAccel("d3d11va"))
+            self.ctx = av.CodecContext.create(nome, "r", hwaccel=HWAccel("d3d11va"))
         except Exception:
-            self.ctx = av.CodecContext.create("hevc", "r")
+            self.ctx = av.CodecContext.create(nome, "r")
 
     def alimentar(self, dados):
         frames = []
@@ -211,34 +200,58 @@ class Celular:
     preparar uma nova transmissao enquanto a anterior ainda usa a camera.
     """
 
+    REMOTO = "/data/local/tmp/camera-celular-server.jar"
     enviados = set()  # celulares que ja receberam o servidor nesta execucao
+    conhecidos = {}  # serial -> Aparelho
 
-    def __init__(self, opcoes):
-        self.adb, servidor, versao = achar_scrcpy()
+    def __init__(self):
+        self.adb, self.servidor, self.versao = achar_scrcpy()
         self.serial = self._achar_usb()
         self.log = []
         self.porta = self.proc = self.sock = self.controle = None
+        if self.serial not in self.enviados:
+            self._adb("push", self.servidor, self.REMOTO)
+            self.enviados.add(self.serial)
+
+    def _comando(self, **args):
+        return (f"CLASSPATH={self.REMOTO} app_process / com.genymobile.scrcpy.Server {self.versao} "
+                + " ".join(f"{k}={v}" for k, v in args.items()))
+
+    def detectar(self):
+        """Descobre as cameras do celular. So consulta na primeira vez ou apos uma atualizacao."""
+        if self.serial in self.conhecidos:
+            return self.conhecidos[self.serial]
+        sdk, modelo, sistema = (self._adb(
+            "shell", "getprop ro.build.version.sdk; getprop ro.product.model; getprop ro.build.fingerprint"
+        ).splitlines() + [""] * 3)[:3]
+        if sdk.strip().isdigit() and int(sdk) < 31:
+            raise ErroCamera("Este celular tem um Android antigo. É preciso o Android 12 ou mais novo.")
+        sistema = f"{sistema.strip()} scrcpy-{self.versao}"
+        achado = aparelhos.lembrar(self.serial, sistema)
+        if not achado:
+            listagem = self._adb("shell", self._comando(
+                list_encoders="true", list_camera_sizes="true", cleanup="false") + " 2>&1")
+            achado = aparelhos.interpretar(listagem, self._adb("shell", "dumpsys media.camera"), modelo.strip())
+            if not achado:
+                self.enviados.discard(self.serial)
+                raise ErroCamera("O celular não informou nenhuma câmera que o programa possa usar.")
+        aparelhos.guardar(self.serial, sistema, achado)
+        self.conhecidos[self.serial] = achado
+        return achado
+
+    def iniciar(self, codec, opcoes):
+        """Inicia o servidor no celular, ainda sem abrir a camera."""
         scid = f"{random.getrandbits(31):08x}"
-        remoto = "/data/local/tmp/camera-celular-server.jar"
-        try:
-            if self.serial not in self.enviados:
-                self._adb("push", servidor, remoto)
-                self.enviados.add(self.serial)
-            self.porta = int(self._adb("forward", "tcp:0", f"localabstract:scrcpy_{scid}").strip())
-            args = dict(scid=scid, log_level="info", tunnel_forward="true", audio="false",
-                        control="true", clipboard_autosync="false", power_on="false",
-                        cleanup="false", raw_stream="true", send_dummy_byte="true",
-                        video_codec="h265", **opcoes)
-            comando = (f"CLASSPATH={remoto} app_process / com.genymobile.scrcpy.Server {versao} "
-                       + " ".join(f"{k}={v}" for k, v in args.items()))
-            self.proc = subprocess.Popen(
-                [self.adb, "-s", self.serial, "shell", comando], stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                encoding="utf-8", errors="replace", creationflags=SEM_JANELA)
-            threading.Thread(target=self._ler_log, daemon=True).start()
-        except BaseException:
-            self.fechar()
-            raise
+        self.porta = int(self._adb("forward", "tcp:0", f"localabstract:scrcpy_{scid}").strip())
+        comando = self._comando(
+            scid=scid, log_level="info", tunnel_forward="true", audio="false", control="true",
+            clipboard_autosync="false", power_on="false", cleanup="false", raw_stream="true",
+            send_dummy_byte="true", video_codec=codec, **opcoes)
+        self.proc = subprocess.Popen(
+            [self.adb, "-s", self.serial, "shell", comando], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            encoding="utf-8", errors="replace", creationflags=SEM_JANELA)
+        threading.Thread(target=self._ler_log, daemon=True).start()
 
     def _achar_usb(self):
         saida = subprocess.run([self.adb, "devices", "-l"], capture_output=True, text=True,
@@ -253,7 +266,7 @@ class Celular:
 
     def _adb(self, *args):
         r = subprocess.run([self.adb, "-s", self.serial, *args], capture_output=True, text=True,
-                           creationflags=SEM_JANELA, timeout=20)
+                           encoding="utf-8", errors="replace", creationflags=SEM_JANELA, timeout=20)
         if r.returncode:
             raise ErroCamera(f"Falha no adb: {(r.stderr or r.stdout).strip()[:150]}")
         return r.stdout
@@ -333,7 +346,7 @@ class Webcam:
     """Webcam virtual que continua no ar enquanto a camera do celular e trocada."""
 
     def __init__(self):
-        self.estado = "desligada"  # desligada | ativa | ocupada
+        self.estado = "desligada"  # desligada | ativa | ocupada | ausente | falhou
         self.ligada = False
         self._cam = self._ultimo = None
         self._quando = self._tentar_em = 0.0
@@ -366,20 +379,20 @@ class Webcam:
         if not self.ligada:
             return
         alt, larg = img.shape[:2]
-        if self._cam and (self._cam.width, self._cam.height) != (larg, alt):
-            self._cam.close()
+        if self._cam and (self._cam.largura, self._cam.altura) != (larg, alt):
+            self._cam.fechar()
             self._cam = None
         if not self._cam:
             if agora < self._tentar_em:
                 return
             try:
-                self._cam = pyvirtualcam.Camera(larg, alt, 30, backend="obs",
-                                                fmt=pyvirtualcam.PixelFormat.BGR)
-            except RuntimeError:
-                self.estado, self._tentar_em = "ocupada", agora + 3
+                self._cam = WebcamOBS(larg, alt)
+            except (Ocupada, Ausente, OSError) as e:
+                self.estado = {Ocupada: "ocupada", Ausente: "ausente"}.get(type(e), "falhou")
+                self._tentar_em = agora + 1
                 return
             self.estado = "ativa"
-        self._cam.send(img)
+        self._cam.enviar(img)
         self._quando = agora
 
     def _repetir(self):
@@ -391,7 +404,7 @@ class Webcam:
 
     def _soltar(self):
         if self._cam:
-            self._cam.close()
+            self._cam.fechar()
         self._cam = self._ultimo = None
         self.estado = "desligada"
 
@@ -453,7 +466,7 @@ class Motor:
         self.bruto, self.chegou, self.falha_ajuste = None, threading.Event(), None
         self.erro, self.saida, self.fps = None, None, 0
         self.contagem, self.inicio = 0, time.monotonic()
-        self.celular = None
+        self.celular = self.aparelho = self.camera = None
         self.thread = threading.Thread(target=self._rodar, daemon=True)
         self.thread.start()
 
@@ -492,24 +505,27 @@ class Motor:
 
     def _rodar(self):
         celular = ajustador = None
-        cfg = self.cfg
         try:
-            larg, alt, bitrate = QUALIDADES[cfg["qualidade"]]
-            self.tem_lanterna = cfg["camera"] == "Traseira principal"
-            self.lanterna = cfg["lanterna"] and self.tem_lanterna
+            celular = self.celular = Celular()
+            aparelho = celular.detectar()
+            cfg = aparelhos.adaptar(self.cfg, aparelho)
+            self.camera = aparelho.camera(cfg["camera"])
+            self.aparelho = aparelho  # a interface adapta a configuracao dela ao ver isto
+            larg, alt, bitrate = self.camera.qualidades()[cfg["qualidade"]]
+            self.lanterna = cfg["lanterna"] and self.camera.lanterna
             self.zoom = cfg["zoom"]
-            opcoes = self.opcoes or dict(
-                video_source="camera", camera_id=CAMERAS[cfg["camera"]],
-                camera_size=f"{larg}x{alt}", camera_fps=cfg["fps"], video_bit_rate=bitrate,
+            celular.iniciar(aparelho.codec, self.opcoes or dict(
+                video_source="camera", camera_id=self.camera.id,
+                camera_size=f"{larg}x{alt}", video_bit_rate=bitrate,
+                **({"camera_fps": cfg["fps"]} if self.camera.fps else {}),
                 camera_torch=str(self.lanterna).lower(),
-                camera_zoom=f"{ZOOM_PASSO ** self.zoom:.4f}")
-            celular = self.celular = Celular(opcoes)
+                camera_zoom=f"{aparelhos.ZOOM_PASSO ** self.zoom:.4f}"))
             celular.preparar(self.parar)
             if self.parar.is_set():
                 return
             self._parar_anterior()
             celular.abrir_camera()
-            dec = Decodificador()
+            dec = Decodificador(aparelho.codec)
             ajustador = threading.Thread(target=self._ajustar, args=(celular,), daemon=True)
             ajustador.start()
             while not self.parar.is_set():
@@ -544,12 +560,12 @@ class Motor:
         """Leva zoom e lanterna para a camera. So funciona depois do primeiro quadro."""
         if self.opcoes:
             return
-        falta = cfg["zoom"] - self.zoom
+        falta = min(max(cfg["zoom"], self.camera.zoom_min), self.camera.zoom_max) - self.zoom
         if falta:
             passos = max(-3, min(3, falta))  # poucos por quadro: o zoom desliza
             celular.mudar_zoom(passos)
             self.zoom += passos
-        lanterna = cfg["lanterna"] and self.tem_lanterna
+        lanterna = cfg["lanterna"] and self.camera.lanterna
         if lanterna != self.lanterna:
             celular.mudar_lanterna(lanterna)
             self.lanterna = lanterna

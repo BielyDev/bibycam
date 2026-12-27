@@ -1,5 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Camera do Celular: interface."""
 import ctypes
+import functools
 import os
 import sys
 
@@ -12,11 +14,11 @@ from PySide6.QtWidgets import (
     QLabel, QLineEdit, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QToolButton, QVBoxLayout, QWidget)
 
+import aparelho as aparelhos
 import efeitos
 from captura import (
-    AJUSTES, CAMERAS, CHAVES_PERFIL, CONFIG, PERFIS, QUALIDADES, VISUAL_LIVE, ZOOM_MAX,
-    ZOOM_PASSO, Motor, Saida, Webcam, carregar_config, carregar_perfis, gravar, qualidades_da,
-    tamanho_saida)
+    AJUSTES, CHAVES_PERFIL, CONFIG, PERFIS, VISUAL_LIVE, Motor, Saida, Webcam, carregar_config,
+    carregar_perfis, gravar, tamanho_saida)
 
 FUNDO, LATERAL, CENTRO, REALCE = "#1e1f22", "#2b2d31", "#313338", "#404249"
 TEXTO, APAGADO, DESTAQUE = "#dbdee1", "#949ba4", "#5865f2"
@@ -112,6 +114,7 @@ def pixmap_svg(nome, cor, tam=20, dpr=2):
     return pm
 
 
+@functools.cache
 def icone(nome, cor=TEXTO, cor_ativo=None):
     ic = QIcon(pixmap_svg(nome, cor))
     ic.addPixmap(pixmap_svg(nome, "#5c5e66"), QIcon.Mode.Disabled)
@@ -339,6 +342,9 @@ class Janela(QWidget):
         super().__init__()
         self.opcoes = opcoes
         self.cfg = carregar_config()
+        self.aparelho = aparelhos.lembrar()  # o ultimo celular, ate conectar
+        if self.aparelho:
+            self.cfg = aparelhos.adaptar(self.cfg, self.aparelho)
         self.perfis = carregar_perfis()
         if self.cfg["perfil"] not in {**PRONTOS, **self.perfis}:
             self.cfg["perfil"] = ""
@@ -505,10 +511,9 @@ class Janela(QWidget):
         self.c_camera = Seletor()
         self.c_camera.setAccessibleName("Câmera")
         self.c_camera.setFixedWidth(230)
-        for nome in CAMERAS:
-            self.c_camera.addItem(icone("camera", TEXTO), nome)
+        self.c_camera.setPlaceholderText("Conecte o celular")
         self.c_camera.setIconSize(QSize(18, 18))
-        self.c_camera.activated.connect(lambda _: self.trocar_camera(self.c_camera.currentText()))
+        self.c_camera.activated.connect(lambda _: self.trocar_camera(self.c_camera.currentData()))
         topo.addWidget(self.c_camera)
         topo.addStretch()
         c.addLayout(topo)
@@ -536,7 +541,7 @@ class Janela(QWidget):
         zoom = QHBoxLayout()
         zoom.setSpacing(8)
         zoom.addStretch(1)
-        self.s_zoom = Deslizante(0, ZOOM_MAX, 3)
+        self.s_zoom = Deslizante(0, aparelhos.ZOOM_MAX, 3)
         self.s_zoom.setAccessibleName("Zoom")
         self.s_zoom.setToolTip("Zoom da câmera. Dois cliques para voltar a 1×")
         self.s_zoom.setMinimumWidth(260)
@@ -594,7 +599,7 @@ class Janela(QWidget):
         linha.setSpacing(6)
         self.grupo_fps = QButtonGroup(self)
         self.b_fps = {}
-        for f in ("15", "24", "30"):
+        for f in aparelhos.FPS:
             b = QPushButton(f, objectName="segmento")
             b.setCheckable(True)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -657,21 +662,32 @@ class Janela(QWidget):
     def sincronizar(self):
         """Leva a configuracao atual para os controles, sem disparar mudancas."""
         c = self.cfg
-        self.c_camera.setCurrentText(c["camera"])
+        cam = self.aparelho.camera(c["camera"]) if self.aparelho else None
+        self.c_camera.clear()
+        for outra in self.aparelho.cameras if cam else ():
+            self.c_camera.addItem(icone("camera", TEXTO), outra.nome, outra.id)
+        self.c_camera.setCurrentIndex(self.c_camera.findData(c["camera"]))
+        self.c_camera.setEnabled(bool(cam))
+        self.c_camera.setToolTip(self.aparelho.modelo if cam else "")
         self.c_qualidade.clear()
-        self.c_qualidade.addItems(qualidades_da(c["camera"]))
+        self.c_qualidade.addItems(list(cam.qualidades()) if cam else [c["qualidade"]])
         self.c_qualidade.setCurrentText(c["qualidade"])
+        for f, b in self.b_fps.items():
+            b.setVisible(not cam or f in cam.fps)
         self.b_fps[c["fps"]].setChecked(True)
         self.b_espelhar.setChecked(c["espelhar"])
-        principal = c["camera"] == "Traseira principal"
-        self.b_lanterna.setEnabled(principal)
-        self.b_lanterna.setChecked(principal and c["lanterna"])
-        self.b_lanterna.setToolTip("Lanterna" if principal else "Lanterna: só na traseira principal")
+        tem_luz = bool(cam and cam.lanterna)
+        self.b_lanterna.setEnabled(tem_luz)
+        self.b_lanterna.setChecked(tem_luz and c["lanterna"])
+        self.b_lanterna.setToolTip("Lanterna" if tem_luz else "Esta câmera não tem lanterna")
         self.i_webcam.setChecked(c["webcam"])
         self.s_zoom.blockSignals(True)
+        if cam:
+            self.s_zoom.setRange(cam.zoom_min, cam.zoom_max)
+        self.s_zoom.setEnabled(not cam or cam.zoom_max > cam.zoom_min)
         self.s_zoom.setValue(c["zoom"])
         self.s_zoom.blockSignals(False)
-        self.l_zoom.setText(f"{ZOOM_PASSO ** c['zoom']:.1f}×")
+        self.l_zoom.setText(f"{aparelhos.ZOOM_PASSO ** c['zoom']:.1f}×")
         for nome, barra in self.barras.items():
             barra.blockSignals(True)
             barra.setValue(round(c[nome] * 100))
@@ -690,8 +706,10 @@ class Janela(QWidget):
         self.mudar_varios({nome: valor}, reiniciar)
 
     def mudar_varios(self, valores, reiniciar=False):
-        mudou = any(self.cfg[k] != v for k, v in valores.items())
-        self.cfg.update(valores)
+        nova = {**self.cfg, **valores}
+        if self.aparelho:
+            nova = aparelhos.adaptar(nova, self.aparelho)
+        mudou, self.cfg = nova != self.cfg, nova
         self.sincronizar()
         if not mudou:
             return
@@ -709,13 +727,16 @@ class Janela(QWidget):
         self.mudar("webcam", ligada)
         self.webcam.ligar(ligada)
 
-    def trocar_camera(self, nome):
-        if nome == self.cfg["camera"]:
-            return
-        novo = {"camera": nome, "zoom": 0}
-        if self.cfg["qualidade"] not in qualidades_da(nome):
-            novo["qualidade"] = "1440p 16:9"
-        self.mudar_varios(novo, True)
+    def trocar_camera(self, id_):
+        if id_ != self.cfg["camera"]:
+            self.mudar_varios({"camera": id_, "zoom": 0}, True)
+
+    def conhecer_aparelho(self, aparelho):
+        """O motor descobriu o celular: mostra as cameras dele."""
+        self.aparelho = aparelho
+        self.cfg = aparelhos.adaptar(self.cfg, aparelho)
+        self.sincronizar()
+        self.salvar_depois.start()
 
     # ---- efeitos
 
@@ -912,13 +933,21 @@ class Janela(QWidget):
             self.iniciar()
 
     def abrir_limpa(self):
-        larg, alt, _ = QUALIDADES[self.cfg["qualidade"]]
         if not self.limpa.isVisible():
-            self.limpa.ajustar(tamanho_saida(larg, alt, self.cfg["girar"]))
+            if self.no_ar:
+                tamanho = self.no_ar.saida
+            elif self.aparelho:
+                cam = self.aparelho.camera(self.cfg["camera"])
+                tamanho = tamanho_saida(*cam.qualidades()[self.cfg["qualidade"]][:2], self.cfg["girar"])
+            else:
+                tamanho = 1920, 1080
+            self.limpa.ajustar(tamanho)
         self.limpa.showNormal()
         self.limpa.raise_()
 
     def ciclo(self):
+        if self.motor and self.motor.aparelho and self.motor.aparelho != self.aparelho:
+            self.conhecer_aparelho(self.motor.aparelho)
         if self.motor and self.motor.numero and self.no_ar is not self.motor:
             self.no_ar, self.visto = self.motor, -1
         m = self.no_ar
@@ -950,6 +979,10 @@ class Janela(QWidget):
             webcam = "Desligada."
         elif self.webcam.estado == "ocupada":
             webcam = "Ocupada. Pare a câmera virtual no OBS."
+        elif self.webcam.estado == "ausente":
+            webcam = "Não encontrei a webcam do OBS. Instale o OBS Studio."
+        elif self.webcam.estado == "falhou":
+            webcam = "O Windows não deixou abrir a webcam virtual. Tentando de novo..."
         else:
             webcam = "Escolha “OBS Virtual Camera” no Discord, Zoom etc."
 

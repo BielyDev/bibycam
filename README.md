@@ -4,7 +4,8 @@ Usa a câmera de um celular Android como webcam no Windows, por USB e sem marca 
 
 ## Recursos
 
-- Troca de câmera, qualidade (até 4K, conforme o celular), fps e rotação
+- Detecta as câmeras do celular e oferece só o que cada uma aceita, até 4K
+- Troca de câmera, qualidade, fps e rotação
 - Brilho, gama, contraste, saturação e temperatura em tempo real
 - Zoom da própria câmera, até cerca de 4×
 - Espelhamento e lanterna
@@ -63,14 +64,20 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
 ## Limitações
 
-Os números das câmeras e as resoluções foram definidos para um Galaxy A54. Em outro aparelho, veja os valores com `scrcpy --list-camera-sizes` e ajuste `CAMERAS` e `QUALIDADES` em `captura.py`.
+- O programa foi testado apenas em um Galaxy A54. Em outros celulares ele deve se adaptar sozinho, mas podem aparecer diferenças.
+- Alguns fabricantes não liberam todas as câmeras, resoluções ou fps para outros aplicativos.
+- Para refazer a detecção, feche o programa e apague o `aparelhos.json`.
 
 ## Código
 
+- `aparelho.py`: detecção das câmeras de cada celular
 - `captura.py`: conexão com o celular, decodificação, ajustes de imagem e webcam virtual
 - `efeitos.py`: leitura e execução dos shaders
+- `webcam_obs.py`: envio para a OBS Virtual Camera
 - `camera_celular.py`: interface
 
-## Créditos
+## Licença
 
-A captura no celular usa o servidor do [scrcpy](https://github.com/Genymobile/scrcpy), que não está incluído neste repositório.
+[GPL v3](LICENSE) ou posterior, sem nenhuma garantia. Os componentes usados e suas licenças estão em [LICENCAS_DE_TERCEIROS.md](LICENCAS_DE_TERCEIROS.md).
+
+A captura no celular usa o servidor do [scrcpy](https://github.com/Genymobile/scrcpy), que não está incluído neste repositório. Este projeto não é afiliado ao scrcpy nem ao OBS Studio.
