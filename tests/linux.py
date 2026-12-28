@@ -78,10 +78,11 @@ if "webcam" in sys.argv:
     import linux_webcam
     print("     devices:", linux_webcam.find_devices())
     try:  # by itself, to show the exact problem
-        camera = linux_webcam.LinuxWebcam(1280, 720)
-        for step in range(3):
-            camera.send(img)
-        camera.close()
+        for size in ((1280, 720), (720, 1280), (1280, 720)):  # it must be free again after closing
+            camera = linux_webcam.LinuxWebcam(*size)
+            for _ in range(3):
+                camera.send(cv2.resize(img, size))
+            camera.close()
         check("webcam alone", True)
     except Exception:
         traceback.print_exc()
@@ -104,7 +105,7 @@ check("window on air", window.engine.number > 10, f"{window.engine.fps} fps, {ap
 if "webcam" in sys.argv:
     check("virtual webcam", window.webcam.state == "active", f"{window.webcam.state} {window.webcam.name}")
     from linux_webcam import find_devices
-    reader = cv2.VideoCapture(find_devices()[0][0], cv2.CAP_V4L2)
+    reader = cv2.VideoCapture(int(find_devices()[0][0].removeprefix("/dev/video")), cv2.CAP_V4L2)
     done, seen = False, None
     for _ in range(60):
         QTest.qWait(50)

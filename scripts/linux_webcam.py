@@ -17,6 +17,7 @@ from webcam_errors import Busy, NotInstalled
 DEVICES = Path("/sys/devices/virtual/video4linux")  # only the ones that are not real hardware
 DRIVER = b"v4l2 loopback"
 QUERY_CAPABILITIES, SET_FORMAT = 0x80685600, 0xC0D05605  # VIDIOC_QUERYCAP and VIDIOC_S_FMT
+START = 0x40045612  # VIDIOC_STREAMON
 VIDEO_OUTPUT = 2  # V4L2_BUF_TYPE_VIDEO_OUTPUT
 YUYV = int.from_bytes(b"YUYV", "little")  # the format most programs accept
 PROGRESSIVE, BT601 = 1, 1  # V4L2_FIELD_NONE and V4L2_COLORSPACE_SMPTE170M
@@ -92,6 +93,11 @@ class LinuxWebcam:
             raise
         if (pix.width, pix.height, pix.pixelformat) != (self.width, self.height, YUYV):
             raise Busy  # a program that is watching keeps the previous size
+        try:
+            # without this, v4l2loopback 0.12 stays busy after the webcam is closed
+            fcntl.ioctl(self._file, START, ctypes.c_int(VIDEO_OUTPUT))
+        except OSError:
+            pass  # newer versions start by themselves on the first write
 
     def send(self, bgr):
         """Take a BGR image of the agreed size."""

@@ -18,8 +18,9 @@ jobs:
       - name: Create the virtual webcam
         run: |
           sudo modprobe v4l2loopback exclusive_caps=1 card_label=BiByCam
-          ls -l /dev/video*
+          sudo udevadm settle  # or the permission below is undone
           sudo chmod a+rw /dev/video*
+          ls -l /dev/video*
       - name: Open the app
         run: bash tests/open.sh
       - name: Checks
