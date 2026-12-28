@@ -8,10 +8,12 @@ Lines like these become controls in the panel:
     uniform float strength; // Strength [0, 1] = 0.5
     uniform vec3 tint; // Color = #ff8800
 """
+import itertools
 import re
 import sys
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -175,6 +177,124 @@ def new(shader):
             "values": {c.name: c.default for c in shader.controls}}
 
 
+TEMPLATES = {  # starting points for the user's own effects
+    "Color": '''// Category: My effects
+uniform vec3 tint; // Color = #ff5fa2
+uniform float strength; // Strength [0, 1] = 0.5
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;
+    vec3 c = texture(iChannel0, uv).rgb;
+    float light = dot(c, vec3(0.299, 0.587, 0.114));
+    fragColor = vec4(mix(c, light * tint * 1.6, strength), 1.0);
+}
+''',
+    "Movement": '''// Category: My effects
+uniform float strength; // Strength [0, 1] = 0.4
+uniform float speed; // Speed [0, 5] = 1.5
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;
+    uv.x += sin(uv.y * 20.0 + iTime * speed) * 0.03 * strength;
+    fragColor = texture(iChannel0, uv);
+}
+''',
+    "Follow the face": '''// Category: My effects
+uniform vec3 tint; // Color = #ffd24a
+uniform float size; // Size [0, 1] = 0.5
+
+void mainImage(out vec4 fragColor, in vec2 fragCoord) {
+    vec2 uv = fragCoord / iResolution.xy;
+    vec3 c = texture(iChannel0, uv).rgb;
+    // a glow around the face
+    float far = length(fragCoord - iFaceCenter.xy) / max(iFaceWidth, 1.0);
+    float ring = smoothstep(0.25, 0.0, abs(far - 0.8 - size * 0.5));
+    fragColor = vec4(c + tint * ring * iFacePresence, 1.0);
+}
+''',
+}
+
+
+def is_users(file):
+    return bool(USER_FOLDER) and not (FOLDER / file).exists() and (USER_FOLDER / file).exists()
+
+
+def create(name, code):
+    """Save a new effect in the user's folder, with this name in its first line, and return it."""
+    name = name.replace("\\", "/")  # at the end of a comment, it would swallow the next line
+    if (title := re.match(r"\s*//[^\n]*\n", code)) and not (_CATEGORY.match(title[0]) or _ORDER.match(title[0])):
+        code = code[title.end():]
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    stem = re.sub(r"[^a-z0-9]+", "_", plain).strip("_") or "effect"
+    file, n = f"{stem}.glsl", 2
+    while (FOLDER / file).exists() or (USER_FOLDER / file).exists():
+        file, n = f"{stem}_{n}.glsl", n + 1
+    save(file, f"// {name}\n{code}")
+    return read(file)
+
+
+def save(file, code):
+    USER_FOLDER.mkdir(parents=True, exist_ok=True)
+    temporary = USER_FOLDER / f"{file}.tmp"
+    temporary.write_text(code, "utf-8", newline="\n")
+    temporary.replace(USER_FOLDER / file)
+
+
+# Folders only organize the list: each effect keeps the name of its folder, and the effects of
+# one folder are always next to each other, because the order of the list is the order of drawing.
+
+def folder_of(effect):
+    return effect.get("folder", "")
+
+
+def folders(items):
+    return list(dict.fromkeys(filter(None, map(folder_of, items))))
+
+
+def arrange(items):
+    """Bring the effects of each folder together, where its first one is."""
+    first = {}
+    for i, e in enumerate(items):
+        first.setdefault(folder_of(e) or i, i)
+    return [e for _, e in sorted(enumerate(items), key=lambda p: first[folder_of(p[1]) or p[0]])]
+
+
+def put_in_folder(items, indexes, name):
+    """Move effects to the end of a folder, or out of theirs when the name is empty."""
+    chosen = [{**{k: v for k, v in items[i].items() if k != "folder"}, **({"folder": name} if name else {})}
+              for i in indexes]
+    rest = [e for i, e in enumerate(items) if i not in indexes]
+    near = name or folder_of(items[indexes[0]])
+    last = [i for i, e in enumerate(rest) if near and folder_of(e) == near]
+    at = last[-1] + 1 if last else sum(i not in indexes for i in range(indexes[0]))
+    if not last and at and at < len(rest) and folder_of(rest[at]) and folder_of(rest[at]) == folder_of(rest[at - 1]):
+        at = max(i for i, e in enumerate(rest) if folder_of(e) == folder_of(rest[at])) + 1  # not inside another
+    return rest[:at] + chosen + rest[at:]
+
+
+def _blocks(items):
+    return [list(block) for _, block in itertools.groupby(
+        enumerate(items), lambda p: folder_of(p[1]) or p[0])]
+
+
+def move(items, i, step, whole_folder=False):
+    """The list with an effect, or its whole folder, one place up (-1) or down (1). None if it cannot move.
+
+    Inside a folder the effect stays in it; outside, it jumps over whole folders.
+    """
+    blocks = _blocks(items)
+    if folder_of(items[i]) and not whole_folder:
+        blocks = [[pair] for block in blocks for pair in block]
+        to = i + step
+        if not 0 <= to < len(items) or folder_of(items[to]) != folder_of(items[i]):
+            return None
+    at = next(n for n, block in enumerate(blocks) if any(p[0] == i for p in block))
+    if not 0 <= at + step < len(blocks):
+        return None
+    blocks[at], blocks[at + step] = blocks[at + step], blocks[at]
+    return [e for block in blocks for _, e in block]
+
+
 def validate(items):
     """Keep only well-formed effects, from the settings or a profile."""
     valid = []
@@ -187,7 +307,9 @@ def validate(items):
         valid.append({"file": e["file"], "enabled": e.get("enabled") is not False,
                      "values": {str(k): v if isinstance(v, str) else float(v) for k, v in values.items()
                                  if type(v) in (int, float) or (type(v) is str and valid_color(v, None))}})
-    return valid
+        if isinstance(e.get("folder"), str) and (folder := " ".join(e["folder"].split())[:24]):
+            valid[-1]["folder"] = folder
+    return arrange(valid)
 
 
 def value(effect, control):

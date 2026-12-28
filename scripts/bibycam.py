@@ -11,11 +11,11 @@ import cv2
 from PySide6.QtCore import (
     QByteArray, QEvent, QLibraryInfo, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
     Signal)
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QAbstractButton, QApplication, QButtonGroup, QColorDialog, QComboBox, QDialog, QFrame, QHBoxLayout,
-    QLabel, QLineEdit, QListView, QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSlider,
+    QAbstractButton, QApplication, QButtonGroup, QColorDialog, QComboBox, QDialog, QFileDialog, QFrame,
+    QHBoxLayout, QLabel, QLineEdit, QListView, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider,
     QToolButton, QVBoxLayout, QWidget)
 
 import border
@@ -33,7 +33,7 @@ from system import WINDOWS, open_folder, paint_title_bar, set_up_process, show_i
 from theme import C
 
 NAME = "BiByCam"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 WEBSITE = "https://bielydev.itch.io/bibycam"
 SUPPORT = "https://ko-fi.com/biely"
 
@@ -67,6 +67,7 @@ ICONS = {
              'a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.6"/>',
     "record": '<circle cx="12" cy="12" r="7" fill="currentColor"/>',
     "stop": '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+    "remove": '<path d="M6 6l12 12M18 6L6 18"/>',
     "power": '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
 }
 
@@ -536,6 +537,130 @@ class Dialog(QDialog):
             self.error.setText(error)
         else:
             self.accept()
+
+
+class NewEffectDialog(Dialog):
+    """Name and starting point of an effect."""
+
+    def __init__(self, parent):
+        super().__init__(parent, tr("Create effect"), tr("Create"),
+                         tr("Effects are small programs in GLSL. Start from a ready-made one and change it: "
+                            "the camera shows the result while you type."),
+                         validate=lambda name: "" if name else tr("Type a name."))
+        self.field.setPlaceholderText(tr("Effect name"))
+        self.field.setAccessibleName(tr("Effect name"))
+        self.start = Picker()
+        self.start.setAccessibleName(tr("Start from: {name}").format(name=""))
+        for name in effects.TEMPLATES:
+            self.start.addItem(tr("Start from: {name}").format(name=tr(name)), name)
+        self.layout().insertWidget(self.layout().indexOf(self.error), self.start)
+
+
+class FolderDialog(Dialog):
+    """Name of a folder and the effects that go in it."""
+
+    def __init__(self, parent, items, chosen, validate):
+        super().__init__(parent, tr("New folder"), tr("Create"), tr("Choose the effects that go in it."),
+                         validate=validate)
+        self.field.setPlaceholderText(tr("Folder name"))
+        self.field.setAccessibleName(tr("Folder name"))
+        self.boxes = []
+        for i, name in items:
+            box = QPushButton(name.replace("&", "&&"), objectName="segment")
+            box.setCheckable(True)
+            box.setChecked(i in chosen)
+            box.setAutoDefault(False)
+            box.setCursor(Qt.CursorShape.PointingHandCursor)
+            box.toggled.connect(lambda _: self.error.setText(""))
+            self.boxes.append((i, box))
+            self.layout().insertWidget(self.layout().indexOf(self.error), box)
+
+    def chosen(self):
+        return [i for i, box in self.boxes if box.isChecked()]
+
+    def confirm(self):
+        if self.name() and not self.chosen():
+            self.error.setText(tr("Choose at least one effect."))
+        else:
+            super().confirm()
+
+
+class EffectEditor(QDialog):
+    """Code of one of the user's effects. Everything typed is saved, and the camera shows it."""
+
+    def __init__(self, main, file):
+        super().__init__(main)
+        self.main, self.file = main, file
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.setWindowTitle(effects.read(file).name)
+        self.resize(640, 560)
+        d = QVBoxLayout(self)
+        d.setContentsMargins(16, 16, 16, 14)
+        d.setSpacing(10)
+        self.code = QPlainTextEdit(effects.read(file).code, objectName="code")
+        font = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
+        font.setPixelSize(14)
+        self.code.setFont(font)
+        self.code.setTabStopDistance(self.code.fontMetrics().horizontalAdvance(" ") * 4)
+        self.code.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.code.setAccessibleName(tr("Effect code"))
+        d.addWidget(self.code, 1)
+        self.state = label("", "muted")
+        self.state.setWordWrap(True)
+        self.state.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        d.addWidget(self.state)
+        hint = label(tr("Lines that start with “uniform” and have a comment become controls in the panel. "
+                        "The format is the same as Shadertoy."), "muted")
+        hint.setWordWrap(True)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        row.addWidget(hint, 1)
+        done = QPushButton(tr("Done"), objectName="primary")
+        done.setAutoDefault(False)
+        done.clicked.connect(self.close)
+        row.addWidget(done, 0, Qt.AlignmentFlag.AlignBottom)
+        d.addLayout(row)
+        self.problem = ""
+        self.save_later = QTimer(self, singleShot=True, interval=500)
+        self.save_later.timeout.connect(self.save)
+        self.code.textChanged.connect(self.save_later.start)
+        self.clock = QTimer(self, interval=300)
+        self.clock.timeout.connect(self.show_state)
+        self.clock.start()
+        self.show_state()
+        paint_title_bar(self)
+
+    def save(self):
+        self.save_later.stop()
+        try:
+            effects.save(self.file, self.code.toPlainText())
+            self.problem = ""
+        except OSError as e:
+            self.problem = tr("Could not save the effect: {error}").format(error=e)
+
+    def show_state(self):
+        errors = self.main.output.errors
+        error = self.problem or errors.get(self.file) or errors.get("", "")
+        if not any(e["file"] == self.file and e["enabled"] for e in self.main.cfg["effects"]):
+            text, error = tr("Add this effect to the list, or turn it on, to see the result."), self.problem
+        elif not self.main.on_air:
+            text = tr("Turn the camera on to see the result.")
+        else:
+            text = tr("The effect is working.")
+        text = error or text
+        if text != self.state.text():
+            self.state.setText(text)
+            self.state.setObjectName("error" if error else "muted")
+            self.state.style().polish(self.state)
+
+    def reject(self):
+        self.close()  # Esc must also save
+
+    def closeEvent(self, e):
+        self.clock.stop()
+        if self.save_later.isActive():
+            self.save()
+        super().closeEvent(e)
 
 
 class SettingsDialog(QDialog):
@@ -1093,7 +1218,7 @@ class MainWindow(QWidget):
         self.effects_list = QVBoxLayout()
         self.effects_list.setSpacing(10)
         v.addLayout(self.effects_list)
-        self.cards, self._effects_shape = [], None
+        self.cards, self.folder_cards, self._effects_shape = [], {}, None
 
         v = self._section("BORDER")
         v.setSpacing(14)
@@ -1103,10 +1228,17 @@ class MainWindow(QWidget):
             self.c_border.addItem(tr(text), kind)
         self.c_border.activated.connect(lambda _: self.change("border", self.c_border.currentData()))
         v.addWidget(self.c_border)
+        self.c_shape = Picker()
+        self.c_shape.setAccessibleName(tr("Border shape"))
+        for shape, text in border.SHAPES.items():
+            self.c_shape.addItem(tr("Shape: {name}").format(name=tr(text)), shape)
+        self.c_shape.activated.connect(lambda _: self.change("border_shape", self.c_shape.currentData()))
+        v.addWidget(self.c_shape)
         self.border_rows, self.border_bars, self.border_colors = {}, {}, {}
         for name, text, maximum in (("border_radius", tr("Roundness"), 100),
-                                    ("border_thickness", tr("Thickness"), round(border.MAX_THICKNESS))):
-            scale = 100 if name == "border_radius" else 1
+                                    ("border_thickness", tr("Thickness"), round(border.MAX_THICKNESS)),
+                                    ("border_glow", tr("Neon glow"), 100)):
+            scale = 1 if name == "border_thickness" else 100
             bar = Slider(0, maximum, default=round(border.DEFAULTS[name] * scale))
             bar.setAccessibleName(text)
             bar.valueChanged.connect(lambda n, k=name, e=scale: self.change(k, n / e))
@@ -1116,7 +1248,8 @@ class MainWindow(QWidget):
             w.setLayout(self._control_row(QLabel(text), number, bar))
             w.layout().setContentsMargins(0, 0, 0, 0)
             v.addWidget(w)
-        for name, text in (("border_color", tr("Border color")), ("border_background", tr("Background color"))):
+        for name, text in (("border_color", tr("Border color")), ("border_color2", tr("Second color")),
+                           ("border_background", tr("Background color"))):
             b = self.border_colors[name] = ColorButton(text)
             b.changed.connect(lambda c, k=name: self.change(k, c))
             self.border_rows[name] = w = QWidget()
@@ -1125,6 +1258,20 @@ class MainWindow(QWidget):
             row.addWidget(QLabel(text), 1)
             row.addWidget(b)
             v.addWidget(w)
+        self.border_rows["border_image"] = w = QWidget()
+        row = QHBoxLayout(w)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.l_image = QLabel()
+        row.addWidget(self.l_image, 1)
+        self.b_no_image = self._icon_button("remove", tr("Remove the image"), color=C.card_muted,
+                                            on_click=lambda: self.change("border_image", ""))
+        row.addWidget(self.b_no_image)
+        b = QPushButton(tr("Choose"), objectName="option")
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setToolTip(tr("PNG or WebP image with a transparent part, where the camera shows"))
+        b.clicked.connect(lambda: self.choose_border_image())
+        row.addWidget(b)
+        v.addWidget(w)
         self.l_border = label(tr("For a transparent background in OBS, pick a strong green and use the "
                                  "Chroma Key filter."), "muted")
         self.l_border.setWordWrap(True)
@@ -1292,6 +1439,8 @@ class MainWindow(QWidget):
                 group.addAction(tr(shader.name), lambda s=shader: self.change(
                     "effects", [*self.cfg["effects"], effects.new(s)]))
         menu.addSeparator()
+        menu.addAction(tr("Create effect..."), self.create_effect)
+        menu.addAction(tr("New folder..."), self.new_folder).setEnabled(bool(self.cfg["effects"]))
         menu.addAction(tr("Open my effects folder"), self.open_my_effects)
         return menu
 
@@ -1308,19 +1457,106 @@ class MainWindow(QWidget):
         items[i] = {**items[i], **values}
         self.change("effects", items)
 
-    def move_effect(self, i, to):
-        items = list(self.cfg["effects"])
-        items.insert(to, items.pop(i))
-        self.change("effects", items)
+    def add_move_actions(self, menu, i, whole_folder=False):
+        for text, step in ((tr("Move up"), -1), (tr("Move down"), 1)):
+            moved = effects.move(self.cfg["effects"], i, step, whole_folder)
+            menu.addAction(text, lambda m=moved: self.change("effects", m)).setEnabled(bool(moved))
+
+    # the user's own effects
+
+    def create_effect(self):
+        d = NewEffectDialog(self)
+        if d.exec():
+            self.add_own_effect(d.name(), effects.TEMPLATES[d.start.currentData()])
+
+    def add_own_effect(self, name, code, values=None):
+        try:
+            shader = effects.create(name, code)
+        except OSError as e:
+            self.message(tr("Could not save the effect: {error}").format(error=e))
+            return
+        effect = effects.new(shader)
+        effect["values"].update(values or {})
+        self.change("effects", [*self.cfg["effects"], effect])
+        self.edit_effect(shader.file)
+
+    def edit_effect(self, file):
+        """Open the code, or bring its window to the front."""
+        for d in self.findChildren(EffectEditor):
+            if d.file == file and d.isVisible():
+                d.raise_()
+                d.activateWindow()
+                return
+        EffectEditor(self, file).show()
+
+    # folders of effects
+
+    def effect_name(self, i):
+        shader = effects.read(self.cfg["effects"][i]["file"])
+        return tr(shader.name) if shader else self.cfg["effects"][i]["file"]
+
+    def folder_error(self, name, current=None):
+        if not name:
+            return tr("Type a name.")
+        used = {n.casefold() for n in effects.folders(self.cfg["effects"]) if n != current}
+        return tr("A folder with this name already exists.") if name.casefold() in used else ""
+
+    def new_folder(self, chosen=()):
+        items = self.cfg["effects"]
+        d = FolderDialog(self, [(i, self.effect_name(i)) for i, e in enumerate(items)
+                                if not effects.folder_of(e) or i in chosen], chosen, self.folder_error)
+        if d.exec():
+            self.change("effects", effects.put_in_folder(items, d.chosen(), d.name()))
+
+    def rename_folder(self, name):
+        d = Dialog(self, tr("Rename folder"), tr("Save"), value=name,
+                   validate=lambda n: self.folder_error(n, name))
+        d.field.setPlaceholderText(tr("Folder name"))
+        if d.exec():
+            new = d.name()
+            self.change_many({
+                "effects": [{**e, "folder": new} if effects.folder_of(e) == name else e for e in self.cfg["effects"]],
+                "collapsed": ["folder:" + new if n == "folder:" + name else n for n in self.cfg["collapsed"]]})
+
+    def folder_menu(self, name):
+        items = self.cfg["effects"]
+        inside = [i for i, e in enumerate(items) if effects.folder_of(e) == name]
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.add_move_actions(menu, inside[0], True)
+        menu.addAction(tr("Rename"), lambda: self.rename_folder(name))
+        menu.addSeparator()
+        menu.addAction(tr("Undo folder"), lambda: self.change("effects", effects.put_in_folder(items, inside, "")))
+        menu.addAction(tr("Remove with its effects"), lambda: self.change(
+            "effects", [e for i, e in enumerate(items) if i not in inside]))
+        return menu
+
+    def turn_folder(self, name, on):
+        self.change("effects", [{**e, "enabled": on} if effects.folder_of(e) == name else e
+                                for e in self.cfg["effects"]])
 
     def effect_menu(self, i):
         items = self.cfg["effects"]
         shader = effects.read(items[i]["file"])
         menu = QMenu(self)
         menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        menu.addAction(tr("Move up"), lambda: self.move_effect(i, i - 1)).setEnabled(i > 0)
-        menu.addAction(tr("Move down"), lambda: self.move_effect(i, i + 1)).setEnabled(i < len(items) - 1)
+        self.add_move_actions(menu, i)
+        folder = effects.folder_of(items[i])
+        group = menu.addMenu(tr("Move to folder"))
+        for name in effects.folders(items):
+            if name != folder:
+                group.addAction(name.replace("&", "&&"), lambda n=name: self.change(
+                    "effects", effects.put_in_folder(items, [i], n)))
+        group.addAction(tr("New folder..."), lambda: self.new_folder([i]))
+        if folder:
+            menu.addAction(tr("Take out of the folder"), lambda: self.change(
+                "effects", effects.put_in_folder(items, [i], "")))
+        menu.addSeparator()
+        if effects.is_users(items[i]["file"]):
+            menu.addAction(tr("Edit code"), lambda: self.edit_effect(items[i]["file"]))
         if shader:
+            menu.addAction(tr("Duplicate and edit"), lambda: self.add_own_effect(
+                tr("{name} (copy)").format(name=tr(shader.name)), shader.code, items[i]["values"]))
             menu.addAction(tr("Restore defaults"), lambda: self.change_effect(
                 i, values=effects.new(shader)["values"]))
         menu.addSeparator()
@@ -1331,10 +1567,21 @@ class MainWindow(QWidget):
     def show_border(self):
         c, kind = self.cfg, self.cfg["border"]
         self.c_border.setCurrentIndex(self.c_border.findData(kind))
+        custom = kind == "custom"
+        shape = c["border_shape"] if custom else kind
         uses = {"none": (), "straight": ("border_thickness", "border_color")}.get(
-            kind, ("border_thickness", "border_color", "border_background"))
+            shape, ("border_thickness", "border_color", "border_background"))
+        if custom:
+            uses = (*uses, "border_glow", "border_color2", "border_image")
         for name, row in self.border_rows.items():
-            row.setVisible(name in uses or (name == "border_radius" and kind == "rounded"))
+            row.setVisible(name in uses or (name == "border_radius" and shape == "rounded"))
+        self.c_shape.setVisible(custom)
+        self.c_shape.setCurrentIndex(self.c_shape.findData(c["border_shape"]))
+        image = c["border_image"]
+        short = image if len(image) < 19 else image[:16] + "..."
+        self.l_image.setText(short or tr("Frame image"))
+        self.l_image.setToolTip(image)
+        self.b_no_image.setVisible(bool(image))
         self.l_border.setVisible("border_background" in uses)
         for name, (bar, number, scale) in self.border_bars.items():
             bar.blockSignals(True)
@@ -1344,20 +1591,46 @@ class MainWindow(QWidget):
         for name, b in self.border_colors.items():
             b.display(c[name])
 
+    def choose_border_image(self):
+        path, _ = QFileDialog.getOpenFileName(self, tr("Frame image"), str(media_folder("Pictures").parent),
+                                              tr("Images") + " (*.png *.webp)")
+        if path:
+            self.use_border_image(path)
+
+    def use_border_image(self, path):
+        try:
+            self.change("border_image", border.add_image(path))
+        except border.NoTransparency:
+            self.message(tr("This image has no transparent part, so it would hide the camera."))
+        except (OSError, ValueError):
+            self.message(tr("Could not open this image."))
+
     def show_effects(self):
         """Update the cards; only rebuild them when the list or a file changes."""
         items = self.cfg["effects"]
         shaders = [effects.read(e["file"]) for e in items]
-        shape = [(e["file"], s and s.name, s and s.controls) for e, s in zip(items, shaders)]
+        shape = [(e["file"], effects.folder_of(e), s and s.name, s and s.controls) for e, s in zip(items, shaders)]
         if shape != self._effects_shape:
             self._effects_shape = shape
-            for card, *_ in self.cards:
-                self.effects_list.removeWidget(card)
+            while self.effects_list.count():
+                card = self.effects_list.takeAt(0).widget()
                 card.hide()
                 card.deleteLater()
             self.cards = [self._effect_card(i, e, s) for i, (e, s) in enumerate(zip(items, shaders))]
-            for card, *_ in self.cards:
-                self.effects_list.addWidget(card)
+            self.folder_cards = {name: self._folder_card(name) for name in effects.folders(items)}
+            for e, (card, *_) in zip(items, self.cards):
+                if folder := effects.folder_of(e):
+                    self.folder_cards[folder][2].layout().addWidget(card)
+                    card = self.folder_cards[folder][0]
+                if self.effects_list.indexOf(card) < 0:
+                    self.effects_list.addWidget(card)
+        for name, (_, fold, body, switch) in self.folder_cards.items():
+            inside = [e for e in items if effects.folder_of(e) == name]
+            is_open = "folder:" + name not in self.cfg["collapsed"]
+            body.setVisible(is_open)
+            fold.setIcon(icon("opened" if is_open else "closed", C.card_muted))
+            fold.setText(f"{name.replace('&', '&&')} ({len(inside)})")
+            switch.setChecked(any(e["enabled"] for e in inside))
         for e, (_, fold, body, switch, bars, _error) in zip(items, self.cards):
             switch.setChecked(e["enabled"])
             is_open = "effect:" + e["file"] not in self.cfg["collapsed"]
@@ -1373,6 +1646,37 @@ class MainWindow(QWidget):
                 bar.blockSignals(False)
                 number.setText(f"{v:.0f}" if control.maximum - control.minimum > 10 else f"{v:.2f}")
         self.show_effect_errors()
+
+    def _folder_card(self, name):
+        card = QFrame(objectName="folder")
+        c = QVBoxLayout(card)
+        c.setContentsMargins(6, 4, 6, 6)
+        c.setSpacing(6)
+        top = QHBoxLayout()
+        fold = QPushButton(name, objectName="effectFold")
+        fold.setIconSize(QSize(16, 16))
+        fold.setMinimumWidth(40)
+        fold.setToolTip(tr("Show or hide the effects"))
+        fold.setCursor(Qt.CursorShape.PointingHandCursor)
+        fold.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        fold.clicked.connect(lambda: self.toggle_section("folder:" + name))
+        switch = Switch()
+        switch.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        switch.setAccessibleName(tr("Enable {name}").format(name=name))
+        switch.setToolTip(tr("Turn all of its effects on or off"))
+        switch.clicked.connect(lambda on: self.turn_folder(name, on))
+        more = self._icon_button("more", tr("Options for {name}").format(name=name), color=C.card_muted)
+        more.clicked.connect(lambda: self.folder_menu(name).popup(more.mapToGlobal(more.rect().bottomLeft())))
+        top.addWidget(fold, 1)
+        top.addWidget(switch)
+        top.addWidget(more)
+        c.addLayout(top)
+        body = QWidget()
+        inner = QVBoxLayout(body)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(6)
+        c.addWidget(body)
+        return card, fold, body, switch
 
     def _effect_card(self, i, effect, shader):
         card = QFrame(objectName="card")
@@ -1721,6 +2025,8 @@ class MainWindow(QWidget):
         self.save()
         self.hide()
         self.clean_window.close()
+        for d in self.findChildren(EffectEditor):
+            d.close()  # saves what was just typed
         if self.recorder:
             self.stop_recording()
             self.recorder.wait(10)  # finish the file
@@ -1739,6 +2045,7 @@ def main():
     app.setStyle("Fusion")
     app.setWindowIcon(app_icon())
     effects.USER_FOLDER = media_folder("Documents") / "Effects"
+    border.USER_FOLDER = media_folder("Documents") / "Borders"
     window = MainWindow()
     window.show()
 

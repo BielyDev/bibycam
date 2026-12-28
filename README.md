@@ -11,6 +11,8 @@ Use an Android phone's camera as a webcam on Windows and Linux, over USB or Wi-F
 - Mirroring and flashlight
 - GLSL effects on the graphics card: noise reduction, sharpen, bloom, vignette, Color Ramp and more
 - Zoom, flashlight, rotation and adjustments change live; camera, quality and fps reopen the camera while keeping the last image
+- Your own effects, written inside the app with the result on the camera, and folders to organize the list
+- Custom border: heart, star, hexagon and other shapes, two colors, neon glow and your own frame image
 - Virtual webcam for Discord, Zoom and other apps
 - Clean window, with only the image, to capture in streaming programs
 - Profiles: two built in (Live and Natural) plus your own, with camera, quality, fps, rotation, zoom, image, border and effects, saved automatically
@@ -86,15 +88,19 @@ This lasts until the phone restarts. Only use it on networks you trust: while ac
 
 Everything you change is saved automatically to the selected profile. The **+** creates a profile from the current image. In the three-dot menu, built-in profiles have **Reset profile**, and yours have **Rename** and **Delete**.
 
-The border can be straight, rounded or a circle. For a transparent background in OBS, pick a strong green background and use the Chroma Key filter.
+The border can be straight, rounded, a circle or **Custom**. The custom one has other shapes, two colors, a neon glow and a frame image: a PNG or WebP with a transparent part, where the camera shows. It is stretched to the size of the camera image, and a copy is kept in the `BiByCam/Borders` folder inside Documents. For a transparent background in OBS, pick a strong green background and use the Chroma Key filter.
 
 ## Adding a language
 
 Copy a file from the `languages` folder, change the `language` name and translate the right-hand texts, keeping the parts in braces such as `{name}`. The new language appears in the settings.
 
+## Folders of effects
+
+In **EFFECTS**, **+** > **New folder** groups effects of the list. A folder can be closed, moved, renamed and turned on or off as a whole. The three-dot menu of each effect moves it to another folder. Effects are drawn from top to bottom, so moving one to a folder may change the result.
+
 ## Creating an effect
 
-Save a `.glsl` file in the `BiByCam/Effects` folder inside Documents (**+** > **Open my effects folder**) and add it with the **+** in **EFFECTS**. The format is the same as Shadertoy:
+In **EFFECTS**, choose **+** > **Create effect**, or **Duplicate and edit** in the three-dot menu of an effect. The code is saved while you type, and the camera shows the result. The files are in the `BiByCam/Effects` folder inside Documents, where you can also save effects made elsewhere. The format is the same as Shadertoy:
 
 ```glsl
 // Name shown in the panel

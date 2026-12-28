@@ -198,6 +198,8 @@ QDialog #secondary {{ color: {C.card_text}; }}
 
 #card {{ background: {C.inner}; border: {max(C.outline - 1, 1)}px solid {C.inner_border};
          border-radius: {C.radius + 2}px; }}
+#folder {{ background: transparent; border: {max(C.outline - 1, 1)}px dashed {C.track};
+           border-radius: {C.radius + 2}px; }}
 #virtual {{ background: {C.card if C.cards else C.inner}; border: {line} {C.virtual_border};
             border-radius: 10px; }}
 #virtual[active="true"] {{ border-color: {C.virtual_on}; }}
@@ -214,6 +216,10 @@ QLineEdit, QSpinBox {{ background: {C.field}; color: {C.field_text}; border: 1px
     selection-color: {C.selected_text}; }}
 QSpinBox {{ padding: 3px 6px; }}
 QLineEdit:focus {{ border-color: {C.focus}; }}
+#code {{ background: {C.field}; color: {C.field_text}; border: 1px solid {C.field_border};
+         border-radius: {C.radius}px; padding: 6px; font-family: "Consolas", "DejaVu Sans Mono", monospace;
+         selection-background-color: {C.selected}; selection-color: {C.selected_text}; }}
+#code:focus {{ border-color: {C.focus}; }}
 QMenu {{ background: {C.menu}; border: {line} {C.menu_border}; padding: 6px; }}
 QMenu::item {{ padding: 8px 26px 8px 14px; border-radius: 4px; color: {C.menu_text}; }}
 QMenu::item:selected {{ background: {C.menu_selected}; color: {C.menu_selected_text}; }}
@@ -234,6 +240,8 @@ QScrollArea {{ border: none; background: {C.panel}; }}
 #sidebar QScrollArea {{ background: {C.sidebar}; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; }}
 QScrollBar::handle:vertical {{ background: {C.scroll}; border-radius: 4px; min-height: 30px; }}
-QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; }}
+QScrollBar:horizontal {{ background: transparent; height: 8px; }}
+QScrollBar::handle:horizontal {{ background: {C.scroll}; border-radius: 4px; min-width: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 """
