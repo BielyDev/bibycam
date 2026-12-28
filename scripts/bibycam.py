@@ -1665,7 +1665,7 @@ class MainWindow(QWidget):
         self.c_camera.clear()
         for other in self.device.cameras if cam else ():
             name = tr(other.name)
-            short = name if len(name) < 19 else name[:17].rstrip() + "…"
+            short = name[:14].rstrip() + "…" if other.on_pc and len(name) > 15 else name
             self.c_camera.addItem(icon("camera", C.field_text), short, other.id)
             self.c_camera.setItemData(self.c_camera.count() - 1, name, Qt.ItemDataRole.ToolTipRole)
         self.c_camera.setCurrentIndex(self.c_camera.findData(c["camera"]))
