@@ -367,5 +367,7 @@
   "Color over the background": "Cor sobre o fundo",
   "Cutout size": "Tamanho do recorte",
   "Edge softness": "Suavidade da borda",
-  "Finding people is not available: {error}": "A detecção de pessoas não está disponível: {error}"
+  "Finding people is not available: {error}": "A detecção de pessoas não está disponível: {error}",
+  "Undo": "Desfazer",
+  "Redo": "Refazer"
 }

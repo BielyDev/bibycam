@@ -367,5 +367,7 @@
   "Color over the background": "Colore sullo sfondo",
   "Cutout size": "Dimensione del ritaglio",
   "Edge softness": "Morbidezza del bordo",
-  "Finding people is not available: {error}": "Il rilevamento delle persone non è disponibile: {error}"
+  "Finding people is not available: {error}": "Il rilevamento delle persone non è disponibile: {error}",
+  "Undo": "Annulla",
+  "Redo": "Ripeti"
 }

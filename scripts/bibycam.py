@@ -11,7 +11,7 @@ import cv2
 from PySide6.QtCore import (
     QByteArray, QEvent, QLibraryInfo, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
     Signal)
-from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QImage, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QColorDialog, QComboBox, QDialog, QFileDialog, QFrame,
@@ -22,6 +22,7 @@ import border
 import device as devices
 import effect_drag
 import effects
+import history
 import hotkeys
 import i18n
 import paths
@@ -79,6 +80,8 @@ ICONS = {
              '<path d="M21 16l-5-5L6 20"/>',
     "effects": '<path d="M10 4l1.9 5.1L17 11l-5.1 1.9L10 18l-1.9-5.1L3 11l5.1-1.9zM19 3v4M17 5h4M19 17v4M17 19h4"/>',
     "border": '<rect x="3" y="3" width="18" height="18" rx="4"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5"/>',
+    "undo": '<path d="M3 6v7h7"/><path d="M21 18a9 9 0 0 0-15.3-6.4L3 13"/>',
+    "redo": '<path d="M21 6v7h-7"/><path d="M3 18a9 9 0 0 1 15.3-6.4L21 13"/>',
     "remove": '<path d="M6 6l12 12M18 6L6 18"/>',
     "power": '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
 }
@@ -425,6 +428,7 @@ class Slider(QSlider):
     """Bar filled from zero; double-click restores the default."""
 
     MARGIN = 8
+    presses = 0  # of all the bars: each one starts a new step to undo
 
     def __init__(self, minimum, maximum, page_step=10, default=0):
         super().__init__(Qt.Orientation.Horizontal)
@@ -446,6 +450,7 @@ class Slider(QSlider):
 
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
+            Slider.presses += 1
             self._go_to(e.position().x())
 
     def mouseMoveEvent(self, e):
@@ -515,6 +520,7 @@ class ColorButton(QAbstractButton):
 
     def choose(self):
         before = self.color
+        Slider.presses += 1
         d = QColorDialog(QColor(before), self.window())
         d.setWindowTitle(self.title)
         d.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog)
@@ -1060,6 +1066,9 @@ class MainWindow(QWidget):
         self.seen = -1
         self.recorder = None  # the current recording, until its file is ready
         self.clean_window = CleanWindow()
+        self.history = history.History()
+        for keys, back in (("Ctrl+Z", True), ("Ctrl+Y", False), ("Ctrl+Shift+Z", False)):
+            QShortcut(QKeySequence(keys), self).activated.connect(lambda b=back: self.travel(b))
         self.setObjectName("root")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle(f"{NAME} {VERSION}")
@@ -1275,11 +1284,19 @@ class MainWindow(QWidget):
         top.setContentsMargins(margin, margin, margin, margin)
         self.c_camera = Picker()
         self.c_camera.setAccessibleName(tr("Camera"))
-        self.c_camera.setFixedWidth(230)
+        self.c_camera.setMinimumWidth(130)
+        self.c_camera.setMaximumWidth(230)
+        self.c_camera.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.c_camera.setPlaceholderText(tr("Connect the phone"))
         self.c_camera.setIconSize(QSize(18, 18))
         self.c_camera.activated.connect(lambda _: self.switch_camera(self.c_camera.currentData()))
-        top.addWidget(self.c_camera)
+        top.addWidget(self.c_camera, 1)
+        self.b_undo = self._icon_button("undo", tr("Undo") + " (Ctrl+Z)", lambda: self.travel(True))
+        self.b_redo = self._icon_button("redo", tr("Redo") + " (Ctrl+Y)", lambda: self.travel(False))
+        for b, name in ((self.b_undo, "undo"), (self.b_redo, "redo")):
+            b.setIcon(icon(name, C.card_text, disabled=C.disabled))
+            b.setAutoRepeat(True)
+            top.addWidget(b)
         top.addStretch()
         self.connection_group = QButtonGroup(self.page)
         self.b_connection = {}
@@ -1660,6 +1677,8 @@ class MainWindow(QWidget):
         if c["crop"] != "custom" and self.video.editor.isVisible():
             self.edit_crop(False)
         self.show_crop()
+        self.b_undo.setEnabled(bool(self.history.before))
+        self.b_redo.setEnabled(bool(self.history.after))
         self.b_tabs[c["panel_tab"]].setChecked(True)
         self.pages.setCurrentWidget(self.tab_pages[c["panel_tab"]])
         has_torch = bool(cam and cam.torch)
@@ -1689,11 +1708,15 @@ class MainWindow(QWidget):
     def change(self, name, value, restart=False):
         self.change_many({name: value}, restart)
 
-    def change_many(self, values, restart=False):
+    def change_many(self, values, restart=False, record=True):
         new = {**self.cfg, **values}
         if self.device:
             new = devices.adapt(new, self.device)
-        changed, self.cfg = new != self.cfg, new
+        changed = new != self.cfg
+        if changed and record:
+            held = bool(QApplication.mouseButtons()) or isinstance(QApplication.activeModalWidget(), QColorDialog)
+            self.history.record(self.cfg, new, Slider.presses, held)
+        self.cfg = new
         if changed and "profile" not in values:
             self.store_active()
         self.sync()
@@ -1708,6 +1731,18 @@ class MainWindow(QWidget):
             self.engine.update(self.cfg)
             if self.on_air and self.on_air is not self.engine:
                 self.on_air.update(self.cfg)
+
+    def travel(self, back):
+        """Undo or redo one step, and show the tab with what changed."""
+        while (new := self.history.step(self.cfg, back)) is not None:
+            old = history.state(self.cfg)
+            tab = history.tab(old, new)
+            self.change_many({**new, **({"panel_tab": tab} if tab else {})},
+                             any(new[k] != old[k] for k in ("camera", "quality", "fps")), record=False)
+            self.store_active()
+            if history.state(self.cfg) != old:  # another phone may not have what it asks for
+                break
+        self.sync()
 
     def toggle_webcam(self, on):
         self.change("webcam", on)
@@ -2141,7 +2176,8 @@ class MainWindow(QWidget):
                     validate=lambda n: self.name_error(n, name))
         if d.exec():
             new_profiles = {d.name() if n == name else n: v for n, v in self.profiles.items()}
-            self.write_profiles(new_profiles, d.name() if self.cfg["profile"] == name else self.cfg["profile"])
+            self.write_profiles(new_profiles, d.name() if self.cfg["profile"] == name else self.cfg["profile"],
+                                (name, d.name()))
 
     def delete_profile(self, name):
         if Dialog(self, tr("Delete “{name}”?").format(name=name), tr("Delete"),
@@ -2152,7 +2188,7 @@ class MainWindow(QWidget):
             if self.write_profiles(new_profiles, "" if was_active else self.cfg["profile"]) and was_active:
                 self.apply_profile("Live")
 
-    def write_profiles(self, new_profiles, active):
+    def write_profiles(self, new_profiles, active, renamed=None):
         try:
             write_json(PROFILES, new_profiles)
         except OSError as e:
@@ -2160,6 +2196,7 @@ class MainWindow(QWidget):
             return False
         self.profiles, self.profiles_changed = new_profiles, False
         self.cfg["profile"] = active
+        self.history.profiles_changed({*BUILTIN, *new_profiles}, renamed)
         self.rebuild_profiles()
         self.sync()
         self.save_later.start()

@@ -15,6 +15,7 @@ Use an Android phone's camera as a webcam on Windows and Linux, over USB or Wi-F
 - Face effects: makeup, eye and hair color, lighting, outline, anime blush and a privacy mask for the eyes or the whole face
 - Crop over the camera image: square, vertical or any area you choose, with the border around the crop
 - Keyboard shortcuts for the camera, photos, recording and more
+- Undo and redo (Ctrl+Z and Ctrl+Y) for the image, effects, border, crop and profile changes
 - Your own effects, written inside the app with the result on the camera, and folders to organize the list
 - Custom border: heart, star, hexagon and other shapes, two colors, neon glow and your own frame image
 - Virtual webcam for Discord, Zoom and other apps
@@ -201,6 +202,7 @@ In `scripts/`:
 - `face.py`: finds the face for the face effects, with the model in `models/`
 - `hair.py`: finds the hair for the hair effects
 - `person.py`: finds the people, to remove the background
+- `history.py`: undo and redo
 - `effect_drag.py`: dragging the effects of the panel
 - `hotkeys.py`: the keyboard shortcuts
 - `border.py`: image shape and frame

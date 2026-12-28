@@ -367,5 +367,7 @@
   "Color over the background": "Цвет поверх фона",
   "Cutout size": "Размер вырезки",
   "Edge softness": "Мягкость края",
-  "Finding people is not available: {error}": "Распознавание людей недоступно: {error}"
+  "Finding people is not available: {error}": "Распознавание людей недоступно: {error}",
+  "Undo": "Отменить",
+  "Redo": "Повторить"
 }
