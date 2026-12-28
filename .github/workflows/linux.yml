@@ -12,9 +12,9 @@ jobs:
       - name: Install as in the README
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-venv adb libxcb-cursor0 v4l2loopback-dkms
+          sudo apt-get install -y python3-venv adb libegl1 libgl1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxkbcommon-x11-0 v4l2loopback-dkms
       - name: Tools of the test
-        run: sudo apt-get install -y xvfb xdotool imagemagick v4l-utils "linux-modules-extra-$(uname -r)" "linux-headers-$(uname -r)"
+        run: sudo apt-get install -y xvfb xdotool imagemagick v4l-utils
       - name: Create the virtual webcam
         run: |
           sudo modprobe v4l2loopback exclusive_caps=1 card_label=BiByCam
@@ -32,6 +32,7 @@ jobs:
           path: "*.png"
 
   others:
+    name: ${{ matrix.image }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -39,14 +40,17 @@ jobs:
       matrix:
         include:
           - image: debian:13
-            install: apt-get update && apt-get install -y python3-venv adb libxcb-cursor0
-            tools: apt-get install -y xvfb xauth xdotool imagemagick
+            name: debian
+            install: apt-get update && apt-get install -y python3-venv adb libegl1 libgl1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxkbcommon-x11-0
+            tools: apt-get install -y xvfb xauth xdotool imagemagick procps libgl1-mesa-dri fonts-dejavu-core
           - image: fedora:latest
-            install: dnf install -y android-tools xcb-util-cursor
-            tools: dnf install -y python3 xorg-x11-server-Xvfb xorg-x11-xauth xdotool ImageMagick diffutils
+            name: fedora
+            install: dnf install -y android-tools libglvnd-egl libglvnd-glx xcb-util-cursor xcb-util-wm xcb-util-keysyms libxkbcommon-x11
+            tools: dnf install -y python3 xorg-x11-server-Xvfb xorg-x11-xauth xdotool ImageMagick diffutils procps-ng mesa-dri-drivers dejavu-sans-fonts
           - image: archlinux:latest
-            install: pacman -Syu --noconfirm python android-tools android-udev xcb-util-cursor
-            tools: pacman -S --noconfirm xorg-server-xvfb xorg-xauth xdotool imagemagick diffutils
+            name: arch
+            install: pacman -Syu --noconfirm python android-tools android-udev libglvnd xcb-util-cursor xcb-util-wm xcb-util-keysyms libxkbcommon-x11
+            tools: pacman -S --noconfirm xorg-server-xvfb xorg-xauth xdotool imagemagick diffutils procps-ng mesa ttf-dejavu
     container: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v4
@@ -58,3 +62,8 @@ jobs:
         run: bash tests/open.sh
       - name: Checks
         run: xvfb-run -a ~/.local/share/bibycam/bin/python tests/linux.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: "*.png"

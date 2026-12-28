@@ -20,4 +20,9 @@ if ! cmp -s "$folder/requirements.txt" "$venv/installed.txt" || ! "$python" -c "
     fail "Could not download the libraries. Open BiByCam.sh in a terminal to see why."
   cp "$folder/requirements.txt" "$venv/installed.txt"
 fi
-exec "$python" "$folder/scripts/bibycam.py"
+"$python" "$folder/scripts/bibycam.py"
+status=$?
+case $status in
+  0 | 130 | 143) exit $status ;;  # closed normally or by the system
+esac
+fail "BiByCam closed with an error. A system library may be missing: see the Linux part of the README, or open BiByCam.sh in a terminal."

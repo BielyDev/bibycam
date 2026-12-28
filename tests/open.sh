@@ -12,7 +12,7 @@ for _ in $(seq 240); do
     sleep 4
     import -window root open.png || true
     kill -0 "$app"
-    kill "$app"
+    pkill -f scripts/bibycam.py
     grep -v "^\(Collecting\|Downloading\|  *Downloading\)" app.log | tail -20
     echo "the window opened"
     exit 0

@@ -47,9 +47,9 @@ You need a 64-bit PC (x86_64) with Python 3.12 or newer, such as Ubuntu 24.04, D
 
 | System | Command |
 |---|---|
-| Ubuntu, Debian and Mint | `sudo apt install python3-venv adb libxcb-cursor0 v4l2loopback-dkms` |
-| Fedora | `sudo dnf install android-tools xcb-util-cursor`; `v4l2loopback` is in RPM Fusion |
-| Arch and Manjaro | `sudo pacman -S python android-tools android-udev xcb-util-cursor v4l2loopback-dkms` and the headers of your kernel |
+| Ubuntu, Debian and Mint | `sudo apt install python3-venv adb libegl1 libgl1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxkbcommon-x11-0 v4l2loopback-dkms` |
+| Fedora | `sudo dnf install android-tools libglvnd-egl libglvnd-glx xcb-util-cursor xcb-util-wm xcb-util-keysyms libxkbcommon-x11`; `v4l2loopback` is in RPM Fusion |
+| Arch and Manjaro | `sudo pacman -S python android-tools android-udev libglvnd xcb-util-cursor xcb-util-wm xcb-util-keysyms libxkbcommon-x11 v4l2loopback-dkms` and the headers of your kernel |
 
 1. Extract `BiByCam-Linux.tar.gz` and open `BiByCam.sh`. The first time, it downloads the libraries to `~/.local/share/bibycam`.
 2. Connect the phone over USB and accept the debugging prompt.
