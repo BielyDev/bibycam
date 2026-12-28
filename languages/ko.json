@@ -259,5 +259,10 @@
   "Area in focus": "초점 영역",
   "Hair Color": "머리색",
   "Lighten dark hair": "어두운 머리 밝게",
-  "Hair shine": "머리 윤기"
+  "Hair shine": "머리 윤기",
+  "Optional: to appear as a webcam in other apps, install v4l2loopback. The README explains how.": "선택 사항: 다른 앱에서 웹캠으로 사용하려면 v4l2loopback을 설치하세요. 방법은 README에 있습니다.",
+  "Linux blocked the virtual camera. Trying again...": "Linux가 가상 카메라를 차단했습니다. 다시 시도하는 중...",
+  "On air. In other apps, choose <b>{name}</b>.": "방송 중. 다른 앱에서 <b>{name}</b>을(를) 선택하세요.",
+  "adb is not installed. The README explains how to install it.": "adb가 설치되어 있지 않습니다. 설치 방법은 README에 있습니다.",
+  "Linux blocked access to the phone. Install the Android udev rules, as the README explains, and reconnect the cable.": "Linux가 휴대폰 접근을 차단했습니다. README의 설명대로 Android udev 규칙을 설치하고 케이블을 다시 연결하세요."
 }

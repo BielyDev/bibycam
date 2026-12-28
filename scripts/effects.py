@@ -9,6 +9,7 @@ Lines like these become controls in the panel:
     uniform vec3 tint; // Color = #ff8800
 """
 import re
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -265,7 +266,13 @@ class Renderer:
             return img
 
     def _open(self):
-        self.ctx = moderngl.create_context(standalone=True, require=330)
+        self.ctx = None
+        if sys.platform != "win32":
+            try:  # works on Wayland and X11
+                self.ctx = moderngl.create_context(standalone=True, require=330, backend="egl")
+            except Exception:
+                pass  # try the usual way
+        self.ctx = self.ctx or moderngl.create_context(standalone=True, require=330)
         self.copy_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=COPY_SHADER)
         self.vao_copia = self.ctx.vertex_array(self.copy_program, [])
 

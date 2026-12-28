@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Phone camera capture (USB or Wi-Fi), image adjustments and virtual webcam.
 
-Uses the scrcpy server on the phone. The virtual webcam is optional and is provided by OBS Studio.
+Uses the scrcpy server on the phone. The virtual webcam is optional: it needs OBS Studio on Windows
+and v4l2loopback on Linux.
 """
 import functools
 import json
@@ -10,6 +11,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -28,11 +30,18 @@ import legacy
 import paths
 import theme
 from i18n import tr
-from obs_webcam import NotInstalled, Busy, ObsWebcam
+from webcam_errors import Busy, NotInstalled
+
+WINDOWS = sys.platform == "win32"
+if WINDOWS:
+    from obs_webcam import ObsWebcam as VirtualWebcam
+else:
+    from linux_webcam import LinuxWebcam as VirtualWebcam
 
 CONFIG = paths.USER / "config.json"
 PROFILES = paths.USER / "profiles.json"
-NO_WINDOW = subprocess.CREATE_NO_WINDOW
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
+EXE = ".exe" if WINDOWS else ""
 WIFI_MBPS = (10, 20, 30, 40)  # many networks stutter above 20
 
 ADJUSTMENTS = {  # name: (label, minimum, maximum)
@@ -203,7 +212,7 @@ class Decoder:
     def __init__(self, codec="h265"):
         name = {"h265": "hevc"}.get(codec, codec)
         try:
-            self.ctx = av.CodecContext.create(name, "r", hwaccel=HWAccel("d3d11va"))
+            self.ctx = av.CodecContext.create(name, "r", hwaccel=HWAccel("d3d11va" if WINDOWS else "vaapi"))
         except Exception:
             self.ctx = av.CodecContext.create(name, "r")
 
@@ -232,14 +241,20 @@ def find_scrcpy():
     """Return (adb, server, version), from the package or from an installed scrcpy."""
     included = paths.APP / "scrcpy"
     if (included / "VERSION").exists():
-        return (str(included / "adb.exe"), str(included / "scrcpy-server"),
+        adb = str(included / "adb.exe") if WINDOWS else shutil.which("adb")
+        if not adb:
+            raise CameraError(tr("adb is not installed. The README explains how to install it."))
+        return (adb, str(included / "scrcpy-server"),
                 (included / "VERSION").read_text("utf-8").strip())
-    folders = [Path.home() / "scoop/apps/scrcpy/current"]
+    folders = [Path.home() / "scoop/apps/scrcpy/current"] if WINDOWS else []
     exe = shutil.which("scrcpy")
     if exe:
         folders.append(Path(exe).resolve().parent)
     for folder in folders:
-        adb, server, prog = folder / "adb.exe", folder / "scrcpy-server", folder / "scrcpy.exe"
+        adb, server, prog = folder / f"adb{EXE}", folder / "scrcpy-server", folder / f"scrcpy{EXE}"
+        if not WINDOWS:  # Linux distributions keep each part in its own place
+            adb = adb if adb.exists() else Path(shutil.which("adb") or adb)
+            server = server if server.exists() else folder.parent / "share/scrcpy/scrcpy-server"
         if adb.exists() and server.exists() and prog.exists():
             text = subprocess.run([prog, "--version"], capture_output=True, text=True,
                                    creationflags=NO_WINDOW, timeout=15).stdout
@@ -351,6 +366,9 @@ class Phone:
                 return l[0]
         if any(l[1] == "unauthorized" for l in cable):
             raise CameraError(tr("Unlock the phone and tap Allow on the USB debugging prompt."), "authorize")
+        if any(l[1] == "no" for l in cable):  # "no permissions", only on Linux
+            raise CameraError(tr("Linux blocked access to the phone. Install the Android udev rules, as the README "
+                                 "explains, and reconnect the cable."))
         raise CameraError(tr("No phone found on the USB cable."), "usb")
 
     def _find_wifi(self, address):
@@ -448,6 +466,7 @@ class Webcam:
     def __init__(self):
         self.state = "off"  # off | active | busy | missing | failed
         self.on = False
+        self.name = ""  # how other apps list it; only on Linux, where it varies
         self._cam = self._last = None
         self._sent_at = self._retry_at = 0.0
         self._lock = threading.Lock()
@@ -482,17 +501,21 @@ class Webcam:
         if self._cam and (self._cam.width, self._cam.height) != (width, height):
             self._cam.close()
             self._cam = None
-        if not self._cam:
-            if now < self._retry_at:
-                return
-            try:
-                self._cam = ObsWebcam(width, height)
-            except (Busy, NotInstalled, OSError) as e:
-                self.state = {Busy: "busy", NotInstalled: "missing"}.get(type(e), "failed")
-                self._retry_at = now + 1
-                return
-            self.state = "active"
-        self._cam.send(img)
+        if not self._cam and now < self._retry_at:
+            return
+        try:
+            if not self._cam:
+                self._cam = VirtualWebcam(width, height)
+                self.name = getattr(self._cam, "name", "")
+            self._cam.send(img)
+        except (Busy, NotInstalled, OSError) as e:
+            if self._cam:
+                self._cam.close()
+                self._cam = None
+            self.state = {Busy: "busy", NotInstalled: "missing"}.get(type(e), "failed")
+            self._retry_at = now + 1
+            return
+        self.state = "active"
         self._sent_at = now
 
     def _repeat(self):

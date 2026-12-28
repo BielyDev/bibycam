@@ -258,5 +258,10 @@
   "Area in focus": "Zone nette",
   "Hair Color": "Couleur des cheveux",
   "Lighten dark hair": "Éclaircir les cheveux foncés",
-  "Hair shine": "Brillance des cheveux"
+  "Hair shine": "Brillance des cheveux",
+  "Optional: to appear as a webcam in other apps, install v4l2loopback. The README explains how.": "Facultatif : pour apparaître comme webcam dans d'autres applications, installez v4l2loopback. Le README explique comment.",
+  "Linux blocked the virtual camera. Trying again...": "Linux a bloqué la caméra virtuelle. Nouvel essai...",
+  "On air. In other apps, choose <b>{name}</b>.": "En direct. Dans les autres applications, choisissez <b>{name}</b>.",
+  "adb is not installed. The README explains how to install it.": "adb n'est pas installé. Le README explique comment l'installer.",
+  "Linux blocked access to the phone. Install the Android udev rules, as the README explains, and reconnect the cable.": "Linux a bloqué l'accès au téléphone. Installez les règles udev d'Android, comme l'explique le README, puis rebranchez le câble."
 }

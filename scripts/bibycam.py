@@ -1,12 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """BiByCam: user interface."""
-import ctypes
 import functools
-import os
-import subprocess
 import sys
 import threading
 import time
+from html import escape
 from pathlib import Path
 
 import cv2
@@ -31,6 +29,7 @@ from capture import (
     Webcam, load_config, load_profiles, output_size, set_up_wifi, wifi_address, write_json)
 from i18n import tr
 from recorder import Recorder, save_photo
+from system import WINDOWS, open_folder, paint_title_bar, set_up_process, show_in_folder
 from theme import C
 
 NAME = "BiByCam"
@@ -111,34 +110,21 @@ def app_icon():
 
 
 def media_folder(kind):
-    """BiByCam folder inside Windows' own "Pictures", "Movies" or "Documents", even if they were moved."""
+    """BiByCam folder inside the system's own "Pictures", "Movies" or "Documents", even if they were moved."""
     place = QStandardPaths.writableLocation(getattr(QStandardPaths.StandardLocation, f"{kind}Location"))
     return Path(place) / NAME
-
-
-def show_in_folder(path):
-    subprocess.Popen(f'explorer /select,"{path}"')
 
 
 def open_media_folder(kind):
     folder = media_folder(kind)
     folder.mkdir(parents=True, exist_ok=True)
-    os.startfile(folder)
+    open_folder(folder)
 
 
 def label(text, name):
     r = QLabel(text)
     r.setObjectName(name)
     return r
-
-
-def paint_title_bar(window):
-    """Paint the title bar with the theme (the exact color only works on Windows 11)."""
-    c = QColor(C.title_bar)
-    dwm = ctypes.windll.dwmapi
-    for attribute, value in ((20, int(C.dark)), (35, c.red() | c.green() << 8 | c.blue() << 16)):
-        v = ctypes.c_int(value)
-        dwm.DwmSetWindowAttribute(ctypes.c_void_p(int(window.winId())), attribute, ctypes.byref(v), 4)
 
 
 class Video(QWidget):
@@ -1311,11 +1297,11 @@ class MainWindow(QWidget):
 
     def open_my_effects(self):
         effects.USER_FOLDER.mkdir(parents=True, exist_ok=True)
-        os.startfile(effects.USER_FOLDER)
+        open_folder(effects.USER_FOLDER)
 
     def open_folder(self):
         effects.FOLDER.mkdir(exist_ok=True)
-        os.startfile(effects.FOLDER)
+        open_folder(effects.FOLDER)
 
     def change_effect(self, i, **values):
         items = list(self.cfg["effects"])
@@ -1691,11 +1677,15 @@ class MainWindow(QWidget):
         elif self.webcam.state == "busy":
             webcam = tr("Busy. Another program is using the virtual camera.")
         elif self.webcam.state == "missing":
-            webcam = tr("Optional: to appear as a webcam in other apps, install OBS Studio.")
+            webcam = (tr("Optional: to appear as a webcam in other apps, install OBS Studio.") if WINDOWS else
+                      tr("Optional: to appear as a webcam in other apps, install v4l2loopback. "
+                         "The README explains how."))
         elif self.webcam.state == "failed":
-            webcam = tr("Windows blocked the virtual camera. Trying again...")
+            webcam = (tr("Windows blocked the virtual camera. Trying again...") if WINDOWS else
+                      tr("Linux blocked the virtual camera. Trying again..."))
         elif on_air:
-            webcam = tr("On air. In other apps, choose <b>OBS Virtual Camera</b>.")
+            webcam = (tr("On air. In other apps, choose <b>OBS Virtual Camera</b>.") if WINDOWS else
+                      tr("On air. In other apps, choose <b>{name}</b>.").format(name=escape(self.webcam.name)))
         else:
             webcam = tr("Starts as soon as the phone's image arrives.")
 
@@ -1743,18 +1733,8 @@ class MainWindow(QWidget):
         QApplication.quit()
 
 
-def raise_priority():
-    """Keep the camera smooth while a game or a recording fills the processor."""
-    kernel32 = ctypes.WinDLL("kernel32")
-    kernel32.GetCurrentProcess.restype = ctypes.c_void_p
-    kernel32.SetPriorityClass.argtypes = ctypes.c_void_p, ctypes.c_uint32
-    kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), 0x8000)  # above normal
-
-
 def main():
-    # group the window under its own icon in the taskbar
-    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(f"BielyDev.{NAME}")
-    raise_priority()
+    set_up_process(NAME)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setWindowIcon(app_icon())

@@ -12,6 +12,8 @@ from ctypes import wintypes
 import cv2
 import numpy as np
 
+from webcam_errors import Busy, NotInstalled
+
 NAME = "OBSVirtualCamVideo"
 FILTER_KEY = r"CLSID\{A3FCE0F5-3493-419F-958A-ABA1250EC20B}"
 STARTING, READY, STOPPING = 1, 2, 3
@@ -35,14 +37,6 @@ class Header(ctypes.Structure):
                 ("offsets", ctypes.c_uint32 * 3), ("kind", ctypes.c_uint32),
                 ("width", ctypes.c_uint32), ("height", ctypes.c_uint32),
                 ("interval", ctypes.c_uint64), ("reserved", ctypes.c_uint32 * 8)]
-
-
-class Busy(Exception):
-    """Another program, such as OBS itself, is using the virtual webcam."""
-
-
-class NotInstalled(Exception):
-    """OBS is not installed."""
 
 
 def is_installed():

@@ -1,6 +1,6 @@
 # BiByCam
 
-Use an Android phone's camera as a webcam on Windows, over USB or Wi-Fi, with no watermark and with live image adjustments. Interface built with PySide6.
+Use an Android phone's camera as a webcam on Windows and Linux, over USB or Wi-Fi, with no watermark and with live image adjustments. Interface built with PySide6.
 
 ## Features
 
@@ -20,7 +20,7 @@ Use an Android phone's camera as a webcam on Windows, over USB or Wi-Fi, with no
 
 ## Requirements
 
-- Windows 10 or 11
+- Windows 10 or 11, or Linux (see [Linux](#linux-experimental))
 - Phone with Android 12 or newer and **USB debugging** turned on. iPhones are not supported.
 
 The Windows package already includes everything needed to use the phone's camera.
@@ -34,10 +34,46 @@ Windows may warn that the app is from an unknown publisher, because the `.exe` i
 
 Settings and profiles are kept in `%APPDATA%\BiByCam`, so you can update the app by replacing its folder.
 
+## Linux (experimental)
+
+It has not been tested on a computer with Linux yet. If something does not work, please open an issue.
+
+You need a 64-bit PC (x86_64) with Python 3.12 or newer, such as Ubuntu 24.04, Debian 13 or a recent Fedora or Arch, and:
+
+- `adb` and the udev rules that let it use the phone;
+- optionally, `v4l2loopback`, which creates the virtual webcam.
+
+| System | Command |
+|---|---|
+| Ubuntu, Debian and Mint | `sudo apt install python3-venv adb libxcb-cursor0 v4l2loopback-dkms` |
+| Fedora | `sudo dnf install android-tools xcb-util-cursor`; `v4l2loopback` is in RPM Fusion |
+| Arch and Manjaro | `sudo pacman -S python android-tools android-udev xcb-util-cursor v4l2loopback-dkms` and the headers of your kernel |
+
+1. Extract `BiByCam-Linux.tar.gz` and open `BiByCam.sh`. The first time, it downloads the libraries to `~/.local/share/bibycam`.
+2. Connect the phone over USB and accept the debugging prompt.
+
+To appear as a webcam in Discord, Zoom and other apps, create the virtual webcam, and then choose **BiByCam** in the app:
+
+```
+sudo modprobe v4l2loopback exclusive_caps=1 card_label=BiByCam
+```
+
+This lasts until the computer restarts. To have it always:
+
+```
+echo v4l2loopback | sudo tee /etc/modules-load.d/bibycam.conf
+echo "options v4l2loopback exclusive_caps=1 card_label=BiByCam" | sudo tee /etc/modprobe.d/bibycam.conf
+```
+
+With Secure Boot on, the system may ask you to sign the module before loading it. Settings and profiles are kept in `~/.config/BiByCam`.
+
 ## Using the image in other apps
 
+On Linux, see also the section above.
+
+
 - **OBS Studio:** click **Open a clean window for OBS** and add a **Window Capture** in OBS. The window cannot be minimized.
-- **Discord, Zoom and others:** BiByCam sends the image to the virtual webcam that comes with [OBS Studio](https://obsproject.com/). With OBS installed, choose **OBS Virtual Camera** in the app; OBS does not need to be open. Without it, everything else keeps working.
+- **Discord, Zoom and others, on Windows:** BiByCam sends the image to the virtual webcam that comes with [OBS Studio](https://obsproject.com/). With OBS installed, choose **OBS Virtual Camera** in the app; OBS does not need to be open. Without it, everything else keeps working.
 
 ## Wi-Fi connection (experimental)
 
@@ -92,6 +128,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 | The camera is in use | Close scrcpy, DroidCam or Phone Link |
 | Virtual camera busy | Stop the virtual camera in the other program that is using it, such as OBS |
 | Connect the phone with the USB cable | Check the cable and USB debugging |
+| Linux blocked access to the phone | Install the udev rules, add your user to the `plugdev` group if your system has it, and reconnect the cable |
 | Windows says `adb.exe` is in use when you replace or delete the app folder | Close BiByCam and end `adb.exe` in the Task Manager |
 
 ## Limitations
@@ -111,7 +148,9 @@ pip install -r requirements.txt pyinstaller
 python scripts/build.py
 ```
 
-The zip is created in the `dist` folder.
+The zip is created in the `dist` folder. `python scripts/build_linux.py` creates the Linux package, also from Windows.
+
+On Linux, install scrcpy and open `BiByCam.sh`.
 
 ## Folders
 
@@ -130,16 +169,19 @@ In `scripts/`:
 - `face.py`: finds the face for the face effects, with the model in `models/`
 - `hair.py`: finds the hair for the hair effects
 - `border.py`: image shape and frame
-- `obs_webcam.py`: sends images to the OBS Virtual Camera
+- `obs_webcam.py`: sends images to the OBS Virtual Camera, on Windows
+- `linux_webcam.py`: sends images to the virtual webcam of v4l2loopback, on Linux
+- `webcam_errors.py`: problems shared by both virtual webcams
+- `system.py`: other differences between Windows and Linux
 - `recorder.py`: photos and video recording
 - `theme.py`: colors and styles of each theme
 - `i18n.py`: interface languages
 - `legacy.py`: converts settings from older versions
 - `paths.py`: where the app's files and the settings are
-- `build.py`: builds the Windows package
+- `build.py` and `build_linux.py`: build the packages
 
 ## License
 
 [GPL v3](LICENSE) or later, without any warranty. The components used and their licenses are listed in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-Capturing on the phone uses the [scrcpy](https://github.com/Genymobile/scrcpy) server, which is included in the Windows package but not in this repository. This project is not affiliated with scrcpy or OBS Studio.
+Capturing on the phone uses the [scrcpy](https://github.com/Genymobile/scrcpy) server, which is included in the packages but not in this repository. This project is not affiliated with scrcpy or OBS Studio.

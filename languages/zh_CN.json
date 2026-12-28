@@ -259,5 +259,10 @@
   "Area in focus": "对焦区域",
   "Hair Color": "发色",
   "Lighten dark hair": "提亮深色头发",
-  "Hair shine": "头发光泽"
+  "Hair shine": "头发光泽",
+  "Optional: to appear as a webcam in other apps, install v4l2loopback. The README explains how.": "可选：要在其他应用中作为摄像头使用，请安装 v4l2loopback。方法见 README。",
+  "Linux blocked the virtual camera. Trying again...": "Linux 阻止了虚拟摄像头。正在重试...",
+  "On air. In other apps, choose <b>{name}</b>.": "直播中。在其他应用中选择 <b>{name}</b>。",
+  "adb is not installed. The README explains how to install it.": "未安装 adb。安装方法见 README。",
+  "Linux blocked access to the phone. Install the Android udev rules, as the README explains, and reconnect the cable.": "Linux 阻止了对手机的访问。请按 README 的说明安装 Android udev 规则，然后重新连接数据线。"
 }

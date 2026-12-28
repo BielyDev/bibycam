@@ -259,5 +259,10 @@
   "Area in focus": "ピントの範囲",
   "Hair Color": "髪の色",
   "Lighten dark hair": "暗い髪を明るくする",
-  "Hair shine": "髪のツヤ"
+  "Hair shine": "髪のツヤ",
+  "Optional: to appear as a webcam in other apps, install v4l2loopback. The README explains how.": "任意：他のアプリでウェブカメラとして使うには、v4l2loopback をインストールしてください。方法は README にあります。",
+  "Linux blocked the virtual camera. Trying again...": "Linux が仮想カメラをブロックしました。再試行しています...",
+  "On air. In other apps, choose <b>{name}</b>.": "配信中。他のアプリで <b>{name}</b> を選んでください。",
+  "adb is not installed. The README explains how to install it.": "adb がインストールされていません。インストール方法は README にあります。",
+  "Linux blocked access to the phone. Install the Android udev rules, as the README explains, and reconnect the cable.": "Linux がスマホへのアクセスをブロックしました。README の説明どおりに Android の udev ルールをインストールし、ケーブルを接続し直してください。"
 }
