@@ -38,7 +38,7 @@ Settings and profiles are kept in `%APPDATA%\BiByCam`, so you can update the app
 
 ## Linux (experimental)
 
-It has not been tested on a computer with Linux yet. If something does not work, please open an issue.
+It opens and its virtual webcam works in automatic tests on Ubuntu, and it opens on Debian, Fedora and Arch, but it has not been used with a real phone on Linux yet. If something does not work, please open an issue.
 
 You need a 64-bit PC (x86_64) with Python 3.12 or newer, such as Ubuntu 24.04, Debian 13 or a recent Fedora or Arch, and:
 
