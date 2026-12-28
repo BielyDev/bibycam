@@ -18,7 +18,6 @@ jobs:
       - name: Create the virtual webcam
         run: |
           sudo modprobe v4l2loopback exclusive_caps=1 card_label=BiByCam
-          cat /sys/module/v4l2loopback/version
           ls -l /dev/video*
           sudo chmod a+rw /dev/video*
       - name: Open the app
