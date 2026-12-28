@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Checks that need a real Linux, without a phone. Run from the project folder, with a screen (or xvfb-run).
+
+With "webcam" as an argument, also uses the v4l2loopback device named BiByCam.
+"""
+import os
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()  # do not touch the user's settings
+sys.path.insert(0, "scripts")
+
+import cv2
+import numpy as np
+from PySide6.QtTest import QTest
+
+import bibycam
+import border
+import capture
+import effects
+import paths
+import recorder
+
+failures = 0
+
+
+def check(name, passed, detail=""):
+    global failures
+    failures += not passed
+    print("ok  " if passed else "FAIL", name, detail, flush=True)
+
+
+def picture(width, height):
+    y, x = np.mgrid[0:height, 0:width]
+    return np.dstack([x * 255 // width, y * 255 // height, np.full_like(x, 120)]).astype(np.uint8)
+
+
+img = picture(1280, 720)
+folder = Path(tempfile.mkdtemp())
+effects.USER_FOLDER = folder / "Effects"
+border.USER_FOLDER = folder / "Borders"
+check("settings folder", str(paths.USER).startswith(os.environ["XDG_CONFIG_HOME"]))
+
+renderer = effects.Renderer()
+renderer.prepare()
+check("graphics", renderer.ctx is not None, str(renderer.errors or renderer.ctx.info["GL_RENDERER"]))
+for shader in effects.list_all():
+    out = renderer.apply(img, [effects.new(shader)])
+    check(shader.file, not renderer.errors and out.shape == img.shape, str(renderer.errors or ""))
+for _ in range(100):  # the models load in the background
+    if renderer.face._landmarks or renderer.face.error:
+        break
+    time.sleep(0.1)
+renderer.find_face(img, [effects.new(effects.read("hair_color.glsl"))])
+check("face model", bool(renderer.face._landmarks), renderer.face.error)
+renderer.close()
+
+capture.Decoder("h264")
+video = recorder.Recorder(folder / "video", (1280, 720), 30)
+for _ in range(150):
+    video.send(img)
+    time.sleep(1 / 30)
+video.stop()
+video.wait(20)
+check("recording", bool(video.path) and not video.error, f"{video.encoder} {video.error}")
+
+try:
+    capture.Phone()
+    check("no phone", False)
+except capture.CameraError as e:
+    check("no phone", "No phone found" in str(e) or "is not installed" in str(e), str(e))
+
+
+class FakeEngine(capture.Engine):
+    def _run(self):
+        while not self.stopping.wait(1 / 30):
+            self.target.send(self, img, self.cfg)
+
+
+bibycam.Engine = FakeEngine
+app = bibycam.QApplication([])
+app.setStyle("Fusion")
+window = bibycam.MainWindow()
+window.show()
+QTest.qWait(3000)
+check("window on air", window.engine.number > 10, f"{window.engine.fps} fps, {app.platformName()}")
+if "webcam" in sys.argv:
+    check("virtual webcam", window.webcam.state == "active", f"{window.webcam.state} {window.webcam.name}")
+    from linux_webcam import find_devices
+    reader = cv2.VideoCapture(find_devices()[0][0], cv2.CAP_V4L2)
+    done, seen = False, None
+    for _ in range(60):
+        QTest.qWait(50)
+        done, seen = reader.read()
+        if done:
+            break
+    size = seen.shape[1::-1] if done else None
+    check("another app reads the webcam", size == window.engine.output, f"{size} {window.engine.output}")
+    if done:
+        error = np.abs(seen[50:-50, 50:-50].astype(int) - window.engine.frame[50:-50, 50:-50]).mean()
+        check("same colors", error < 6, f"{error:.1f}")
+    window.change("rotation", "90")
+    QTest.qWait(1500)
+    print("     size changed while watched:", window.webcam.state)
+    window.change("rotation", "0")
+    reader.release()
+    QTest.qWait(2500)
+    check("webcam comes back", window.webcam.state == "active", window.webcam.state)
+else:
+    check("explains the webcam", "v4l2loopback" in window.l_webcam.text(), window.webcam.state)
+window.change_many({"border": "custom", "effects": [effects.new(effects.read("bloom.glsl"))]})
+QTest.qWait(1000)
+window.edit_effect(effects.create("Test", effects.TEMPLATES["Color"]).file)
+QTest.qWait(500)
+window.grab().save("window.png")
+window.close()
+check("settings saved", (paths.USER / "config.json").exists())
+print("failures:", failures)
+sys.exit(bool(failures))

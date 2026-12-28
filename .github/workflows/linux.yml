@@ -1,0 +1,60 @@
+name: Linux
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install as in the README
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-venv adb libxcb-cursor0 v4l2loopback-dkms
+      - name: Tools of the test
+        run: sudo apt-get install -y xvfb xdotool imagemagick v4l-utils "linux-modules-extra-$(uname -r)" "linux-headers-$(uname -r)"
+      - name: Create the virtual webcam
+        run: |
+          sudo modprobe v4l2loopback exclusive_caps=1 card_label=BiByCam
+          cat /sys/module/v4l2loopback/version
+          ls -l /dev/video*
+          sudo chmod a+rw /dev/video*
+      - name: Open the app
+        run: bash tests/open.sh
+      - name: Checks
+        run: xvfb-run -a ~/.local/share/bibycam/bin/python tests/linux.py webcam
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ubuntu
+          path: "*.png"
+
+  others:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: debian:13
+            install: apt-get update && apt-get install -y python3-venv adb libxcb-cursor0
+            tools: apt-get install -y xvfb xauth xdotool imagemagick
+          - image: fedora:latest
+            install: dnf install -y android-tools xcb-util-cursor
+            tools: dnf install -y python3 xorg-x11-server-Xvfb xorg-x11-xauth xdotool ImageMagick diffutils
+          - image: archlinux:latest
+            install: pacman -Syu --noconfirm python android-tools android-udev xcb-util-cursor
+            tools: pacman -S --noconfirm xorg-server-xvfb xorg-xauth xdotool imagemagick diffutils
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install as in the README
+        run: ${{ matrix.install }}
+      - name: Tools of the test
+        run: ${{ matrix.tools }}
+      - name: Open the app
+        run: bash tests/open.sh
+      - name: Checks
+        run: xvfb-run -a ~/.local/share/bibycam/bin/python tests/linux.py

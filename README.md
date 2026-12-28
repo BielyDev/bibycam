@@ -165,6 +165,7 @@ On Linux, install scrcpy and open `BiByCam.sh`.
 - `languages/`: the translations
 - `models/`: the face and hair models
 - `images/`: the icon
+- `tests/`: checks that run on Linux, in GitHub Actions
 
 In `scripts/`:
 
