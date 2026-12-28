@@ -136,7 +136,7 @@
   "Optional: to appear as a webcam in other apps, install OBS Studio.": "Facultatif : pour apparaître comme webcam dans d'autres applications, installez OBS Studio.",
   "Windows blocked the virtual camera. Trying again...": "Windows a bloqué la caméra virtuelle. Nouvel essai...",
   "On air. In other apps, choose <b>OBS Virtual Camera</b>.": "En direct. Dans les autres applications, choisissez <b>OBS Virtual Camera</b>.",
-  "Starts as soon as the phone's image arrives.": "Démarre dès que l'image du téléphone arrive.",
+  "Starts as soon as the camera's image arrives.": "Démarre dès que l'image de la caméra arrive.",
   "scrcpy is not installed.": "scrcpy n'est pas installé.",
   "The phone is not connected to a Wi-Fi network.": "Le téléphone n'est pas connecté à un réseau Wi-Fi.",
   "The phone did not answer over Wi-Fi. Check that it and the PC are on the same network and that the router does not isolate devices.": "Le téléphone n'a pas répondu en Wi-Fi. Vérifiez qu'il est sur le même réseau que le PC et que le routeur n'isole pas les appareils.",
@@ -376,5 +376,17 @@
   "Line length": "Longueur de la ligne",
   "Line width": "Largeur de la ligne",
   "Reverse direction": "Inverser le sens",
-  "Repetitions": "Répétitions"
+  "Repetitions": "Répétitions",
+  "A camera connected to this computer": "Une caméra connectée à cet ordinateur",
+  "Opening the camera...": "Ouverture de la caméra...",
+  "The first time can take a few seconds.": "La première fois peut prendre quelques secondes.",
+  "Connect a camera to the computer and try again.": "Connectez une caméra à l'ordinateur et réessayez.",
+  "Close other programs that may be using it, or connect it again.": "Fermez les autres programmes qui l'utilisent peut-être, ou reconnectez-la.",
+  "The camera was disconnected.": "La caméra a été déconnectée.",
+  "The camera stopped sending images.": "La caméra n'envoie plus d'images.",
+  "Stitched Cut": "Coupure recousue",
+  "Number of stitches": "Nombre de points de suture",
+  "Size of the stitches": "Taille des points",
+  "Height": "Hauteur",
+  "Red skin": "Peau rougie"
 }

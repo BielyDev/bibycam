@@ -1,10 +1,11 @@
 # BiByCam
 
-Use an Android phone's camera as a webcam on Windows and Linux, over USB or Wi-Fi, with no watermark and with live image adjustments. Interface built with PySide6.
+Use an Android phone's camera, or any camera connected to the computer, as a webcam on Windows and Linux, with no watermark and with live image adjustments. Interface built with PySide6.
 
 ## Features
 
 - Detects the phone's cameras and only offers what each one supports, up to 4K
+- Cameras connected to the computer: webcams, capture cards and virtual cameras of other programs, with the same effects and border
 - Switch camera, quality, fps and rotation
 - Brightness, gamma, contrast, saturation and temperature in real time
 - The camera's own zoom, up to about 4×
@@ -89,6 +90,12 @@ On Linux, see also the section above.
 2. Click **Wi-Fi**, then **Set up over the USB cable**. When the image appears, you can unplug the cable.
 
 This lasts until the phone restarts. Only use it on networks you trust: while active, the phone accepts debugging requests over the network. The Wi-Fi quality can be changed in the settings.
+
+## Using a camera of the computer
+
+Click **PC**, next to **USB** and **Wi-Fi**, and choose the camera. No phone is needed. The first time, some cameras take a few seconds to tell which qualities they support; if you change something in the camera, use **Detect the cameras again** in the settings.
+
+The zoom is made by the app, and there is no flashlight. Profiles keep the camera, quality, fps and zoom of the phone, so changing the profile does not change the camera of the computer. On Windows, OBS Virtual Camera is not listed, because it is where BiByCam sends its image. On Linux, your user may need to be in the `video` group, and the virtual devices of v4l2loopback are not listed.
 
 ## Profiles and border
 
@@ -201,6 +208,7 @@ In `scripts/`:
 - `bibycam.py`: interface
 - `capture.py`: phone connection, decoding, image adjustments and virtual webcam
 - `device.py`: detection of each phone's cameras
+- `pc_camera.py`: cameras connected to the computer
 - `effects.py`: reads and runs the shaders
 - `face.py`: finds the face for the face effects, with the model in `models/`
 - `hair.py`: finds the hair for the hair effects

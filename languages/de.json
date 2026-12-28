@@ -136,7 +136,7 @@
   "Optional: to appear as a webcam in other apps, install OBS Studio.": "Optional: Um in anderen Apps als Webcam zu erscheinen, installiere OBS Studio.",
   "Windows blocked the virtual camera. Trying again...": "Windows hat die virtuelle Kamera blockiert. Neuer Versuch...",
   "On air. In other apps, choose <b>OBS Virtual Camera</b>.": "Live. Wähle in anderen Apps <b>OBS Virtual Camera</b>.",
-  "Starts as soon as the phone's image arrives.": "Startet, sobald das Bild des Handys ankommt.",
+  "Starts as soon as the camera's image arrives.": "Startet, sobald das Bild der Kamera ankommt.",
   "scrcpy is not installed.": "scrcpy ist nicht installiert.",
   "The phone is not connected to a Wi-Fi network.": "Das Handy ist nicht mit einem WLAN verbunden.",
   "The phone did not answer over Wi-Fi. Check that it and the PC are on the same network and that the router does not isolate devices.": "Das Handy hat über WLAN nicht geantwortet. Prüfe, ob es im selben Netzwerk wie der PC ist und der Router die Geräte nicht voneinander trennt.",
@@ -376,5 +376,17 @@
   "Line length": "Länge der Linie",
   "Line width": "Breite der Linie",
   "Reverse direction": "Richtung umkehren",
-  "Repetitions": "Wiederholungen"
+  "Repetitions": "Wiederholungen",
+  "A camera connected to this computer": "Eine an diesen Computer angeschlossene Kamera",
+  "Opening the camera...": "Kamera wird geöffnet...",
+  "The first time can take a few seconds.": "Beim ersten Mal kann es einige Sekunden dauern.",
+  "Connect a camera to the computer and try again.": "Schließe eine Kamera an den Computer an und versuche es erneut.",
+  "Close other programs that may be using it, or connect it again.": "Schließe andere Programme, die sie verwenden könnten, oder schließe sie neu an.",
+  "The camera was disconnected.": "Die Kamera wurde getrennt.",
+  "The camera stopped sending images.": "Die Kamera sendet keine Bilder mehr.",
+  "Stitched Cut": "Genähter Schnitt",
+  "Number of stitches": "Anzahl der Stiche",
+  "Size of the stitches": "Größe der Stiche",
+  "Height": "Höhe",
+  "Red skin": "Gerötete Haut"
 }

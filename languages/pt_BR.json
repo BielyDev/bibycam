@@ -136,7 +136,7 @@
   "Optional: to appear as a webcam in other apps, install OBS Studio.": "Opcional: para aparecer como webcam em outros programas, instale o OBS Studio.",
   "Windows blocked the virtual camera. Trying again...": "O Windows não deixou abrir a câmera virtual. Tentando de novo...",
   "On air. In other apps, choose <b>OBS Virtual Camera</b>.": "No ar. Nos outros programas, escolha <b>OBS Virtual Camera</b>.",
-  "Starts as soon as the phone's image arrives.": "Começa assim que a imagem do celular chegar.",
+  "Starts as soon as the camera's image arrives.": "Começa assim que a imagem da câmera chegar.",
   "scrcpy is not installed.": "Não encontrei o scrcpy instalado.",
   "The phone is not connected to a Wi-Fi network.": "O celular não está conectado a uma rede Wi-Fi.",
   "The phone did not answer over Wi-Fi. Check that it and the PC are on the same network and that the router does not isolate devices.": "O celular não respondeu pelo Wi-Fi. Confira se ele e o PC estão na mesma rede e se o roteador não isola os aparelhos.",
@@ -381,5 +381,12 @@
   "Number of stitches": "Quantidade de pontos",
   "Size of the stitches": "Tamanho dos pontos",
   "Height": "Altura",
-  "Red skin": "Pele avermelhada"
+  "Red skin": "Pele avermelhada",
+  "A camera connected to this computer": "Uma câmera ligada a este computador",
+  "Opening the camera...": "Abrindo a câmera...",
+  "The first time can take a few seconds.": "Na primeira vez pode levar alguns segundos.",
+  "Connect a camera to the computer and try again.": "Conecte uma câmera ao computador e tente de novo.",
+  "Close other programs that may be using it, or connect it again.": "Feche outros programas que possam estar usando a câmera ou conecte de novo.",
+  "The camera was disconnected.": "A câmera foi desconectada.",
+  "The camera stopped sending images.": "A câmera parou de enviar imagens."
 }

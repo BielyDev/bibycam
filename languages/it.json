@@ -136,7 +136,7 @@
   "Optional: to appear as a webcam in other apps, install OBS Studio.": "Facoltativo: per apparire come webcam in altre app, installa OBS Studio.",
   "Windows blocked the virtual camera. Trying again...": "Windows ha bloccato la fotocamera virtuale. Nuovo tentativo...",
   "On air. In other apps, choose <b>OBS Virtual Camera</b>.": "In diretta. Nelle altre app scegli <b>OBS Virtual Camera</b>.",
-  "Starts as soon as the phone's image arrives.": "Si avvia appena arriva l'immagine del telefono.",
+  "Starts as soon as the camera's image arrives.": "Si avvia appena arriva l'immagine della fotocamera.",
   "scrcpy is not installed.": "scrcpy non è installato.",
   "The phone is not connected to a Wi-Fi network.": "Il telefono non è connesso a una rete Wi-Fi.",
   "The phone did not answer over Wi-Fi. Check that it and the PC are on the same network and that the router does not isolate devices.": "Il telefono non ha risposto tramite Wi-Fi. Controlla che sia sulla stessa rete del PC e che il router non isoli i dispositivi.",
@@ -376,5 +376,17 @@
   "Line length": "Lunghezza della linea",
   "Line width": "Larghezza della linea",
   "Reverse direction": "Inverti direzione",
-  "Repetitions": "Ripetizioni"
+  "Repetitions": "Ripetizioni",
+  "A camera connected to this computer": "Una fotocamera collegata a questo computer",
+  "Opening the camera...": "Apertura della fotocamera...",
+  "The first time can take a few seconds.": "La prima volta può richiedere alcuni secondi.",
+  "Connect a camera to the computer and try again.": "Collega una fotocamera al computer e riprova.",
+  "Close other programs that may be using it, or connect it again.": "Chiudi gli altri programmi che potrebbero usarla, oppure ricollegala.",
+  "The camera was disconnected.": "La fotocamera è stata scollegata.",
+  "The camera stopped sending images.": "La fotocamera ha smesso di inviare immagini.",
+  "Stitched Cut": "Taglio cucito",
+  "Number of stitches": "Numero di punti",
+  "Size of the stitches": "Dimensione dei punti",
+  "Height": "Altezza",
+  "Red skin": "Pelle arrossata"
 }

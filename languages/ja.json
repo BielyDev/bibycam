@@ -137,7 +137,7 @@
   "Optional: to appear as a webcam in other apps, install OBS Studio.": "任意: 他のアプリでウェブカメラとして使うには、OBS Studioをインストールしてください。",
   "Windows blocked the virtual camera. Trying again...": "Windowsが仮想カメラをブロックしました。再試行中...",
   "On air. In other apps, choose <b>OBS Virtual Camera</b>.": "配信中。他のアプリでは<b>OBS Virtual Camera</b>を選んでください。",
-  "Starts as soon as the phone's image arrives.": "スマホの映像が届くとすぐに始まります。",
+  "Starts as soon as the camera's image arrives.": "カメラの映像が届くとすぐに始まります。",
   "scrcpy is not installed.": "scrcpyがインストールされていません。",
   "The phone is not connected to a Wi-Fi network.": "スマホがWi-Fiに接続されていません。",
   "The phone did not answer over Wi-Fi. Check that it and the PC are on the same network and that the router does not isolate devices.": "Wi-Fi経由でスマホが応答しませんでした。パソコンと同じネットワークにあること、ルーターが機器同士を分離していないことを確認してください。",
@@ -377,5 +377,17 @@
   "Line length": "線の長さ",
   "Line width": "線の太さ",
   "Reverse direction": "逆方向",
-  "Repetitions": "繰り返し"
+  "Repetitions": "繰り返し",
+  "A camera connected to this computer": "このパソコンに接続されたカメラ",
+  "Opening the camera...": "カメラを開いています...",
+  "The first time can take a few seconds.": "初回は数秒かかることがあります。",
+  "Connect a camera to the computer and try again.": "パソコンにカメラを接続して、もう一度お試しください。",
+  "Close other programs that may be using it, or connect it again.": "カメラを使用している可能性のある他のアプリを閉じるか、接続し直してください。",
+  "The camera was disconnected.": "カメラの接続が切れました。",
+  "The camera stopped sending images.": "カメラから映像が届かなくなりました。",
+  "Stitched Cut": "縫い傷",
+  "Number of stitches": "縫い目の数",
+  "Size of the stitches": "縫い目の大きさ",
+  "Height": "高さ",
+  "Red skin": "肌の赤み"
 }

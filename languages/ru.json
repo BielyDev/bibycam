@@ -136,7 +136,7 @@
   "Optional: to appear as a webcam in other apps, install OBS Studio.": "По желанию: чтобы работать как веб-камера в других программах, установите OBS Studio.",
   "Windows blocked the virtual camera. Trying again...": "Windows заблокировала виртуальную камеру. Повторная попытка...",
   "On air. In other apps, choose <b>OBS Virtual Camera</b>.": "В эфире. В других программах выберите <b>OBS Virtual Camera</b>.",
-  "Starts as soon as the phone's image arrives.": "Запустится, как только придёт изображение с телефона.",
+  "Starts as soon as the camera's image arrives.": "Запустится, как только придёт изображение с камеры.",
   "scrcpy is not installed.": "scrcpy не установлен.",
   "The phone is not connected to a Wi-Fi network.": "Телефон не подключён к сети Wi-Fi.",
   "The phone did not answer over Wi-Fi. Check that it and the PC are on the same network and that the router does not isolate devices.": "Телефон не ответил по Wi-Fi. Проверьте, что он в одной сети с компьютером и что роутер не изолирует устройства.",
@@ -376,5 +376,17 @@
   "Line length": "Длина линии",
   "Line width": "Ширина линии",
   "Reverse direction": "Обратное направление",
-  "Repetitions": "Повторения"
+  "Repetitions": "Повторения",
+  "A camera connected to this computer": "Камера, подключённая к этому компьютеру",
+  "Opening the camera...": "Камера открывается...",
+  "The first time can take a few seconds.": "В первый раз это может занять несколько секунд.",
+  "Connect a camera to the computer and try again.": "Подключите камеру к компьютеру и повторите попытку.",
+  "Close other programs that may be using it, or connect it again.": "Закройте другие программы, которые могут её использовать, или подключите её заново.",
+  "The camera was disconnected.": "Камера отключена.",
+  "The camera stopped sending images.": "Камера перестала передавать изображение.",
+  "Stitched Cut": "Зашитый порез",
+  "Number of stitches": "Количество стежков",
+  "Size of the stitches": "Размер стежков",
+  "Height": "Высота",
+  "Red skin": "Покраснение кожи"
 }

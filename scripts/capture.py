@@ -30,7 +30,9 @@ import i18n
 import legacy
 import paths
 import theme
+from device import CameraError
 from i18n import tr
+from pc_camera import PcCamera
 from webcam_errors import Busy, NotInstalled
 
 WINDOWS = sys.platform == "win32"
@@ -58,6 +60,7 @@ LIVE_LOOK = dict(brightness=0.0, gamma=-0.10, contrast=0.15, saturation=-0.35, t
 DEFAULTS = dict(
     camera="0", quality="1080p 16:9", fps="30", zoom=0, rotation="0", mirror=True, torch=False,
     profile="Live", effects=[], webcam=True, connection="usb", wifi="", wifi_mbps=20,
+    other_source={},  # SOURCE_KEYS of the phone while a camera of the PC is used, and the opposite
     crop="none", crop_area=[0.0, 0.0, 1.0, 1.0],  # left, top, width and height, as parts of the image
     shortcuts={}, start_camera=True, on_top=False, collapsed=[], panel_tab="image", language="en", theme=theme.DEFAULT_THEME,
     **border.DEFAULTS, **LIVE_LOOK,
@@ -65,6 +68,30 @@ DEFAULTS = dict(
 # what a saved profile keeps; flashlight, webcam and connection are left out on purpose
 PROFILE_KEYS = ("camera", "quality", "fps", "rotation", "mirror", "zoom", "effects", "crop", "crop_area",
                 *border.DEFAULTS, *ADJUSTMENTS)
+SOURCE_KEYS = ("camera", "quality", "fps", "zoom")  # these only make sense for one phone or PC
+
+
+def look(cfg):
+    """What a profile keeps. The camera, quality, fps and zoom are always the ones of the phone."""
+    source = {**DEFAULTS, **cfg["other_source"]} if cfg["connection"] == "pc" else cfg
+    return {k: source[k] if k in SOURCE_KEYS else cfg[k] for k in PROFILE_KEYS}
+
+
+def from_look(cfg, values):
+    """The opposite: the settings to change to get the values of a profile."""
+    if cfg["connection"] != "pc":
+        return values
+    phone = {k: v for k, v in values.items() if k in SOURCE_KEYS}
+    return {**{k: v for k, v in values.items() if k not in SOURCE_KEYS},
+            "other_source": {**cfg["other_source"], **phone}}
+
+
+def switch_source(cfg, values):
+    """Exchange the camera settings when `values` goes from the phone to the PC, or back."""
+    if "connection" not in values or (values["connection"] == "pc") == (cfg["connection"] == "pc"):
+        return values
+    return {"camera": "", "fps": "30", "zoom": 0, **cfg["other_source"], **values,
+            "other_source": {k: cfg[k] for k in SOURCE_KEYS}}
 
 
 def wifi_address(text):
@@ -123,8 +150,12 @@ def validate(saved):
     cfg["crop_area"] = valid_area(cfg["crop_area"])
     cfg["shortcuts"] = hotkeys.validate(cfg["shortcuts"])
     cfg["wifi"] = wifi_address(cfg["wifi"]) or ""
-    if cfg["connection"] != "wifi" or not cfg["wifi"]:
+    if cfg["connection"] not in ("wifi", "pc") or (cfg["connection"] == "wifi" and not cfg["wifi"]):
         cfg["connection"] = "usb"
+    other = {k: v for k, v in cfg["other_source"].items() if k in SOURCE_KEYS and type(v) is type(DEFAULTS[k])}
+    if other.get("fps") not in devices.FPS:
+        other.pop("fps", None)
+    cfg["other_source"] = other
     if cfg["language"] not in i18n.available():
         cfg["language"] = "en"
     if cfg["theme"] not in theme.THEMES:
@@ -265,14 +296,6 @@ class Decoder:
 
 
 # ---------------------------------------------------------------- phone
-
-class CameraError(Exception):
-    """kind tells the interface which help to show: "usb", "authorize", "wifi" or ""."""
-
-    def __init__(self, text, kind=""):
-        super().__init__(text)
-        self.kind = kind
-
 
 @functools.cache
 def find_scrcpy():
@@ -657,7 +680,7 @@ class Engine:
         self.keep_whole, self.whole = False, None  # the image before the crop, while it is being chosen
         self.error, self.error_kind, self.output, self.fps = None, "", None, 0
         self.count, self.started = 0, time.monotonic()
-        self.phone = self.device = self.camera = None
+        self.phone = self.device = self.camera = self.adjuster = None  # phone: or PcCamera
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
@@ -694,46 +717,68 @@ class Engine:
             self.previous.wait()
             self.previous = None
 
+    def _start_adjusting(self, source):
+        self.adjuster = threading.Thread(target=self._adjust_loop, args=(source,), daemon=True)
+        self.adjuster.start()
+
+    def _received(self, frames):
+        if self.adjust_error:
+            raise self.adjust_error
+        if frames:
+            self.raw = frames[-1]  # only the latest: avoids building up delay
+            self.arrived.set()
+
+    def _capture_pc(self):
+        source = self.phone = PcCamera()
+        device = source.detect(self.cfg["camera"])
+        cfg = devices.adapt(self.cfg, device)
+        self.camera = device.camera(cfg["camera"])
+        self.device = device
+        self._stop_previous()  # two programs, or engines, cannot open the same camera
+        source.open(self.camera, self.camera.qualities()[cfg["quality"]][:2], int(cfg["fps"]))
+        self._start_adjusting(source)
+        while not self.stopping.is_set():
+            self._received(source.read())
+
+    def _capture_phone(self):
+        wifi = self.cfg["wifi"] if self.cfg["connection"] == "wifi" else ""
+        phone = self.phone = Phone(wifi)
+        device = phone.detect()
+        cfg = devices.adapt(self.cfg, device)
+        self.camera = device.camera(cfg["camera"])
+        self.device = device  # the interface adapts its settings when it sees this
+        width, height, bitrate = self.camera.qualities()[cfg["quality"]]
+        if wifi:
+            bitrate = min(bitrate, self.cfg["wifi_mbps"] * 1_000_000)
+        self.torch = cfg["torch"] and self.camera.torch
+        self.zoom = cfg["zoom"]
+        phone.start(device.codec, self.options or dict(
+            video_source="camera", camera_id=self.camera.id,
+            camera_size=f"{width}x{height}", video_bit_rate=bitrate,
+            **({"camera_fps": cfg["fps"]} if self.camera.fps else {}),
+            camera_torch=str(self.torch).lower(),
+            camera_zoom=f"{devices.ZOOM_STEP ** self.zoom:.4f}"))
+        phone.prepare(self.stopping)
+        if self.stopping.is_set():
+            return
+        self._stop_previous()
+        phone.open_camera()
+        dec = Decoder(device.codec)
+        self._start_adjusting(phone)
+        while not self.stopping.is_set():
+            data = phone.sock.recv(1 << 20)
+            if not data:
+                if self.stopping.is_set():
+                    break
+                raise phone.error()
+            self._received(dec.feed(data))
+
     def _run(self):
-        phone = adjuster = None
         try:
-            wifi = self.cfg["wifi"] if self.cfg["connection"] == "wifi" else ""
-            phone = self.phone = Phone(wifi)
-            device = phone.detect()
-            cfg = devices.adapt(self.cfg, device)
-            self.camera = device.camera(cfg["camera"])
-            self.device = device  # the interface adapts its settings when it sees this
-            width, height, bitrate = self.camera.qualities()[cfg["quality"]]
-            if wifi:
-                bitrate = min(bitrate, self.cfg["wifi_mbps"] * 1_000_000)
-            self.torch = cfg["torch"] and self.camera.torch
-            self.zoom = cfg["zoom"]
-            phone.start(device.codec, self.options or dict(
-                video_source="camera", camera_id=self.camera.id,
-                camera_size=f"{width}x{height}", video_bit_rate=bitrate,
-                **({"camera_fps": cfg["fps"]} if self.camera.fps else {}),
-                camera_torch=str(self.torch).lower(),
-                camera_zoom=f"{devices.ZOOM_STEP ** self.zoom:.4f}"))
-            phone.prepare(self.stopping)
-            if self.stopping.is_set():
-                return
-            self._stop_previous()
-            phone.open_camera()
-            dec = Decoder(device.codec)
-            adjuster = threading.Thread(target=self._adjust_loop, args=(phone,), daemon=True)
-            adjuster.start()
-            while not self.stopping.is_set():
-                data = phone.sock.recv(1 << 20)
-                if self.adjust_error:
-                    raise self.adjust_error
-                if not data:
-                    if self.stopping.is_set():
-                        break
-                    raise phone.error()
-                frames = dec.feed(data)
-                if frames:
-                    self.raw = frames[-1]  # only the latest: avoids building up delay
-                    self.arrived.set()
+            if self.cfg["connection"] == "pc" and not self.options:
+                self._capture_pc()
+            else:
+                self._capture_phone()
         except Exception as e:
             if not self.stopping.is_set():
                 self.error_kind = getattr(e, "kind", "")
@@ -747,14 +792,14 @@ class Engine:
                 self._stop_previous()
             self.stopping.set()
             self.arrived.set()
-            if adjuster:
-                adjuster.join(3)
-            if phone:
-                phone.close()
+            if self.adjuster:
+                self.adjuster.join(3)
+            if self.phone:
+                self.phone.close()
 
     def _control_camera(self, phone, cfg):
         """Send zoom and flashlight to the camera. Only works after the first frame."""
-        if self.options:
+        if self.options or self.camera.on_pc:
             return
         missing = min(max(cfg["zoom"], self.camera.zoom_min), self.camera.zoom_max) - self.zoom
         if missing:
@@ -778,6 +823,10 @@ class Engine:
                 frame, cfg = self.raw, self.cfg
                 output = output_size(frame.width, frame.height, cfg["rotation"])
                 img = process(frame, output, cfg, self.adjustment, converter)
+                if self.camera.on_pc and cfg["zoom"] > 0:
+                    part = [round(n / devices.ZOOM_STEP ** cfg["zoom"]) for n in output]
+                    x, y = (output[0] - part[0]) // 2, (output[1] - part[1]) // 2
+                    img = cv2.resize(img[y:y + part[1], x:x + part[0]], output, interpolation=cv2.INTER_LINEAR)
                 self.whole, self.source = img if self.keep_whole else None, output
                 x, y, width, height = crop_box(*output, cfg)
                 if (width, height) != output:  # before the effects and the border, so they fit the crop

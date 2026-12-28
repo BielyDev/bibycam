@@ -23,13 +23,14 @@ import device as devices
 import effect_drag
 import effects
 import history
+import pc_camera
 import hotkeys
 import i18n
 import paths
 import theme
 from capture import (
-    ADJUSTMENTS, CONFIG, CROPS, DEFAULTS, LIVE_LOOK, MIN_CROP, PROFILE_KEYS, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
-    Webcam, crop_box, load_config, load_profiles, output_size, set_up_wifi, turn_area, valid_area, wifi_address,
+    ADJUSTMENTS, CONFIG, CROPS, DEFAULTS, LIVE_LOOK, MIN_CROP, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
+    Webcam, crop_box, from_look, load_config, load_profiles, look, output_size, set_up_wifi, switch_source, turn_area, valid_area, wifi_address,
     write_json)
 from i18n import tr
 from recorder import Recorder, save_photo
@@ -1048,7 +1049,9 @@ class MainWindow(QWidget):
         super().__init__()
         self.options = options
         self.cfg = load_config()
-        self.device = devices.recall()  # the last phone, until one connects
+        # the last phone, until one connects; the cameras of the PC are only known by looking for them
+        self.device = devices.recall() if self.cfg["connection"] != "pc" else None
+        self.other_device = devices.recall() if self.cfg["connection"] == "pc" else None
         if self.device:
             self.cfg = devices.adapt(self.cfg, self.device)
         self.profiles = load_profiles()
@@ -1294,10 +1297,11 @@ class MainWindow(QWidget):
         self.connection_group = QButtonGroup(self.page)
         self.b_connection = {}
         for kind, text, tip in (("usb", "USB", tr("USB cable: best quality and lowest delay")),
-                                  ("wifi", "Wi-Fi", tr("No cable, with slightly lower quality"))):
+                                  ("wifi", "Wi-Fi", tr("No cable, with slightly lower quality")),
+                                  ("pc", "PC", tr("A camera connected to this computer"))):
             b = QPushButton(text, objectName="segment")
             b.setCheckable(True)
-            b.setFixedWidth(68)
+            b.setFixedWidth(62)
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=0, t=kind: self.switch_connection(t))
@@ -1660,10 +1664,14 @@ class MainWindow(QWidget):
         cam = self.device.camera(c["camera"]) if self.device else None
         self.c_camera.clear()
         for other in self.device.cameras if cam else ():
-            self.c_camera.addItem(icon("camera", C.field_text), tr(other.name), other.id)
+            name = tr(other.name)
+            short = name if len(name) < 19 else name[:17].rstrip() + "…"
+            self.c_camera.addItem(icon("camera", C.field_text), short, other.id)
+            self.c_camera.setItemData(self.c_camera.count() - 1, name, Qt.ItemDataRole.ToolTipRole)
         self.c_camera.setCurrentIndex(self.c_camera.findData(c["camera"]))
+        self.c_camera.setPlaceholderText(tr("Connect the phone") if c["connection"] != "pc" else tr("Camera"))
         self.c_camera.setEnabled(bool(cam))
-        self.c_camera.setToolTip(self.device.model if cam else "")
+        self.c_camera.setToolTip((self.device.model or cam.name) if cam else "")
         self.c_quality.clear()
         self.c_quality.addItems(list(cam.qualities()) if cam else [c["quality"]])
         self.c_quality.setCurrentText(c["quality"])
@@ -1709,7 +1717,10 @@ class MainWindow(QWidget):
         self.change_many({name: value}, restart)
 
     def change_many(self, values, restart=False, record=True):
+        values = switch_source(self.cfg, values)
         new = {**self.cfg, **values}
+        if (new["connection"] == "pc") != (self.cfg["connection"] == "pc"):
+            self.device, self.other_device = self.other_device, self.device
         if self.device:
             new = devices.adapt(new, self.device)
         changed = new != self.cfg
@@ -1737,8 +1748,7 @@ class MainWindow(QWidget):
         while (new := self.history.step(self.cfg, back)) is not None:
             old = history.state(self.cfg)
             tab = history.tab(old, new)
-            self.change_many({**new, **({"panel_tab": tab} if tab else {})},
-                             any(new[k] != old[k] for k in ("camera", "quality", "fps")), record=False)
+            self.apply_values({**new, **({"panel_tab": tab} if tab else {})}, record=False)
             self.store_active()
             if history.state(self.cfg) != old:  # another phone may not have what it asks for
                 break
@@ -1776,6 +1786,7 @@ class MainWindow(QWidget):
     def detect_again(self):
         """Forget what each phone supports and query it again."""
         devices.forget()
+        pc_camera.forget()
         Phone.known.clear()
         self.start()
 
@@ -2181,7 +2192,7 @@ class MainWindow(QWidget):
 
     def store_active(self):
         """Copy the current settings to the selected profile. save() writes the file."""
-        name, current = self.cfg["profile"], {k: self.cfg[k] for k in PROFILE_KEYS}
+        name, current = self.cfg["profile"], look(self.cfg)
         if not name or current == self.profiles.get(name):
             return
         original = BUILTIN.get(name)
@@ -2193,9 +2204,10 @@ class MainWindow(QWidget):
     def apply_profile(self, name):
         self.apply_values({**(self.profiles.get(name) or BUILTIN[name]), "profile": name})
 
-    def apply_values(self, values):
+    def apply_values(self, values, record=True):
+        values = from_look(self.cfg, values)
         reopens = any(k in values and values[k] != self.cfg[k] for k in ("camera", "quality", "fps"))
-        self.change_many(values, reopens)
+        self.change_many(values, reopens, record)
 
     def reset_profile(self, name):
         if Dialog(self, tr("Reset “{name}”?").format(name=name), tr("Reset"),
@@ -2220,7 +2232,7 @@ class MainWindow(QWidget):
             self.create_profile(d.name())
 
     def create_profile(self, name):
-        self.write_profiles({**self.profiles, name: {k: self.cfg[k] for k in PROFILE_KEYS}}, name)
+        self.write_profiles({**self.profiles, name: look(self.cfg)}, name)
 
     def rename_profile(self, name):
         d = Dialog(self, tr("Rename profile"), tr("Save"), value=name,
@@ -2483,7 +2495,7 @@ class MainWindow(QWidget):
     def show_state(self):
         m = self.engine
         notice = help_text = detail = extra = ""
-        by_usb = self.cfg["connection"] == "usb"
+        by_usb, on_pc = (self.cfg["connection"] == kind for kind in ("usb", "pc"))
         if not m:
             color, state, notice = C.idle, tr("Off"), tr("Camera is off")
             help_text = tr("Use the green button to turn it on.")
@@ -2505,6 +2517,8 @@ class MainWindow(QWidget):
         elif m.number == 0:
             color, state, notice = C.yellow, tr("Connecting"), tr("Connecting to the phone...")
             help_text = tr("USB debugging must be turned on in the phone.") if by_usb else self.cfg["wifi"]
+            if on_pc:
+                notice, help_text = tr("Opening the camera..."), tr("The first time can take a few seconds.")
         else:
             color, state = C.green, tr("On air")
             detail = f"{m.output[0]}×{m.output[1]}" + (f" • {m.fps} fps" if m.fps else "")
@@ -2524,7 +2538,7 @@ class MainWindow(QWidget):
             webcam = (tr("On air. In other apps, choose <b>OBS Virtual Camera</b>.") if WINDOWS else
                       tr("On air. In other apps, choose <b>{name}</b>.").format(name=escape(self.webcam.name)))
         else:
-            webcam = tr("Starts as soon as the phone's image arrives.")
+            webcam = tr("Starts as soon as the camera's image arrives.")
 
         current = (color, state, detail, notice, help_text, extra, webcam, on_air)
         if current == self._state:

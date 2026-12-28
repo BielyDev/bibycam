@@ -136,7 +136,7 @@
   "Optional: to appear as a webcam in other apps, install OBS Studio.": "Opcional: para aparecer como webcam en otros programas, instala OBS Studio.",
   "Windows blocked the virtual camera. Trying again...": "Windows bloqueó la cámara virtual. Reintentando...",
   "On air. In other apps, choose <b>OBS Virtual Camera</b>.": "En vivo. En los otros programas, elige <b>OBS Virtual Camera</b>.",
-  "Starts as soon as the phone's image arrives.": "Empieza en cuanto llegue la imagen del teléfono.",
+  "Starts as soon as the camera's image arrives.": "Empieza en cuanto llegue la imagen de la cámara.",
   "scrcpy is not installed.": "scrcpy no está instalado.",
   "The phone is not connected to a Wi-Fi network.": "El teléfono no está conectado a una red Wi-Fi.",
   "The phone did not answer over Wi-Fi. Check that it and the PC are on the same network and that the router does not isolate devices.": "El teléfono no respondió por Wi-Fi. Comprueba que él y el PC estén en la misma red y que el router no aísle los dispositivos.",
@@ -376,5 +376,17 @@
   "Line length": "Longitud de la línea",
   "Line width": "Ancho de la línea",
   "Reverse direction": "Invertir el sentido",
-  "Repetitions": "Repeticiones"
+  "Repetitions": "Repeticiones",
+  "A camera connected to this computer": "Una cámara conectada a este ordenador",
+  "Opening the camera...": "Abriendo la cámara...",
+  "The first time can take a few seconds.": "La primera vez puede tardar unos segundos.",
+  "Connect a camera to the computer and try again.": "Conecta una cámara al ordenador e inténtalo de nuevo.",
+  "Close other programs that may be using it, or connect it again.": "Cierra otros programas que puedan estar usándola o vuelve a conectarla.",
+  "The camera was disconnected.": "La cámara se desconectó.",
+  "The camera stopped sending images.": "La cámara dejó de enviar imágenes.",
+  "Stitched Cut": "Corte cosido",
+  "Number of stitches": "Número de puntos",
+  "Size of the stitches": "Tamaño de los puntos",
+  "Height": "Altura",
+  "Red skin": "Piel enrojecida"
 }

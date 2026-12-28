@@ -137,7 +137,7 @@
   "Optional: to appear as a webcam in other apps, install OBS Studio.": "선택 사항: 다른 앱에서 웹캠으로 쓰려면 OBS Studio를 설치하세요.",
   "Windows blocked the virtual camera. Trying again...": "Windows가 가상 카메라를 차단했습니다. 다시 시도 중...",
   "On air. In other apps, choose <b>OBS Virtual Camera</b>.": "방송 중. 다른 앱에서 <b>OBS Virtual Camera</b>를 선택하세요.",
-  "Starts as soon as the phone's image arrives.": "휴대폰 영상이 도착하면 바로 시작됩니다.",
+  "Starts as soon as the camera's image arrives.": "카메라 영상이 도착하면 바로 시작됩니다.",
   "scrcpy is not installed.": "scrcpy가 설치되어 있지 않습니다.",
   "The phone is not connected to a Wi-Fi network.": "휴대폰이 Wi-Fi에 연결되어 있지 않습니다.",
   "The phone did not answer over Wi-Fi. Check that it and the PC are on the same network and that the router does not isolate devices.": "휴대폰이 Wi-Fi로 응답하지 않았습니다. PC와 같은 네트워크에 있는지, 공유기가 기기를 서로 분리하지 않는지 확인하세요.",
@@ -377,5 +377,17 @@
   "Line length": "선 길이",
   "Line width": "선 두께",
   "Reverse direction": "반대 방향",
-  "Repetitions": "반복 횟수"
+  "Repetitions": "반복 횟수",
+  "A camera connected to this computer": "이 컴퓨터에 연결된 카메라",
+  "Opening the camera...": "카메라를 여는 중...",
+  "The first time can take a few seconds.": "처음에는 몇 초 정도 걸릴 수 있습니다.",
+  "Connect a camera to the computer and try again.": "컴퓨터에 카메라를 연결하고 다시 시도하세요.",
+  "Close other programs that may be using it, or connect it again.": "카메라를 사용 중일 수 있는 다른 프로그램을 닫거나 다시 연결하세요.",
+  "The camera was disconnected.": "카메라 연결이 끊어졌습니다.",
+  "The camera stopped sending images.": "카메라에서 영상이 더 이상 오지 않습니다.",
+  "Stitched Cut": "꿰맨 상처",
+  "Number of stitches": "바늘땀 수",
+  "Size of the stitches": "바늘땀 크기",
+  "Height": "높이",
+  "Red skin": "피부 붉은기"
 }

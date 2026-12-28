@@ -25,6 +25,14 @@ ZOOM_STEP = 1 + 1 / 16  # the scrcpy server moves in these steps
 ZOOM_MAX = 23  # steps; about 4x
 
 
+class CameraError(Exception):
+    """kind tells the interface which help to show: "usb", "authorize", "wifi", "pc" or ""."""
+
+    def __init__(self, text, kind=""):
+        super().__init__(text)
+        self.kind = kind
+
+
 @dataclass(frozen=True)
 class Camera:
     id: str
@@ -34,10 +42,14 @@ class Camera:
     zoom_min: int  # in steps
     zoom_max: int
     torch: bool
+    on_pc: bool = False  # connected to the computer: the zoom is made by the app
 
     def qualities(self):
         """Name -> (width, height, bitrate), only with what the camera supports."""
         usable = {n: q for n, q in QUALITIES.items() if q[:2] in self.sizes}
+        if self.on_pc:
+            named = {q[:2] for q in usable.values()}
+            usable.update({f"{w}x{h}": (w, h, 0) for w, h in self.sizes if (w, h) not in named})
         if not usable:  # unusual device: offer its largest sizes
             for w, h in sorted(self.sizes, key=lambda t: -t[0] * t[1])[:4]:
                 usable[f"{w}x{h}"] = w, h, max(8_000_000, min(60_000_000, w * h * 14))

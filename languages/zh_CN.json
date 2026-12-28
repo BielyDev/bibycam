@@ -137,7 +137,7 @@
   "Optional: to appear as a webcam in other apps, install OBS Studio.": "可选：要在其他应用中作为摄像头使用，请安装 OBS Studio。",
   "Windows blocked the virtual camera. Trying again...": "Windows 阻止了虚拟摄像头。正在重试...",
   "On air. In other apps, choose <b>OBS Virtual Camera</b>.": "直播中。在其他应用中选择 <b>OBS Virtual Camera</b>。",
-  "Starts as soon as the phone's image arrives.": "收到手机画面后立即开始。",
+  "Starts as soon as the camera's image arrives.": "收到摄像头画面后立即开始。",
   "scrcpy is not installed.": "未安装 scrcpy。",
   "The phone is not connected to a Wi-Fi network.": "手机未连接到 Wi-Fi 网络。",
   "The phone did not answer over Wi-Fi. Check that it and the PC are on the same network and that the router does not isolate devices.": "手机没有通过 Wi-Fi 响应。请确认手机和电脑在同一网络中，并且路由器没有隔离设备。",
@@ -377,5 +377,17 @@
   "Line length": "线条长度",
   "Line width": "线条宽度",
   "Reverse direction": "反转方向",
-  "Repetitions": "重复次数"
+  "Repetitions": "重复次数",
+  "A camera connected to this computer": "连接到此电脑的摄像头",
+  "Opening the camera...": "正在打开摄像头...",
+  "The first time can take a few seconds.": "首次可能需要几秒钟。",
+  "Connect a camera to the computer and try again.": "请将摄像头连接到电脑，然后重试。",
+  "Close other programs that may be using it, or connect it again.": "请关闭可能正在使用它的其他程序，或重新连接。",
+  "The camera was disconnected.": "摄像头已断开连接。",
+  "The camera stopped sending images.": "摄像头停止发送画面。",
+  "Stitched Cut": "缝合伤口",
+  "Number of stitches": "针脚数量",
+  "Size of the stitches": "针脚大小",
+  "Height": "高度",
+  "Red skin": "皮肤泛红"
 }

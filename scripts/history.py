@@ -4,7 +4,7 @@ import time
 
 import border
 import effects
-from capture import ADJUSTMENTS, PROFILE_KEYS
+from capture import ADJUSTMENTS, PROFILE_KEYS, look
 
 KEYS = ("profile", *PROFILE_KEYS)
 LIMIT = 100
@@ -15,7 +15,7 @@ GRADUAL = {"zoom", *ADJUSTMENTS, *(k for k, v in border.DEFAULTS.items() if type
 
 
 def state(cfg):
-    return {k: cfg[k] for k in KEYS}
+    return {"profile": cfg["profile"], **look(cfg)}
 
 
 def _changed(old, new):
