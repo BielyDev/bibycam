@@ -7,6 +7,7 @@ import os
 import sys
 import tempfile
 import time
+import traceback
 from pathlib import Path
 
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()  # do not touch the user's settings
@@ -71,6 +72,20 @@ try:
     check("no phone", False)
 except capture.CameraError as e:
     check("no phone", "No phone found" in str(e) or "is not installed" in str(e), str(e))
+
+
+if "webcam" in sys.argv:
+    import linux_webcam
+    print("     devices:", linux_webcam.find_devices())
+    try:  # by itself, to show the exact problem
+        camera = linux_webcam.LinuxWebcam(1280, 720)
+        for step in range(3):
+            camera.send(img)
+        camera.close()
+        check("webcam alone", True)
+    except Exception:
+        traceback.print_exc()
+        check("webcam alone", False)
 
 
 class FakeEngine(capture.Engine):
