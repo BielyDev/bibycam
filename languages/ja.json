@@ -369,8 +369,6 @@
   "Cutout size": "切り抜きの大きさ",
   "Edge softness": "縁の柔らかさ",
   "Finding people is not available: {error}": "人物検出を利用できません: {error}",
-  "Undo": "元に戻す",
-  "Redo": "やり直す",
   "Border animation": "枠のアニメーション",
   "Animation: {name}": "アニメーション: {name}",
   "Running Light": "流れる光",

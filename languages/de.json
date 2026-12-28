@@ -368,8 +368,6 @@
   "Cutout size": "Größe der Freistellung",
   "Edge softness": "Weichheit der Kante",
   "Finding people is not available: {error}": "Die Personenerkennung ist nicht verfügbar: {error}",
-  "Undo": "Rückgängig",
-  "Redo": "Wiederholen",
   "Border animation": "Rahmenanimation",
   "Animation: {name}": "Animation: {name}",
   "Running Light": "Lauflicht",

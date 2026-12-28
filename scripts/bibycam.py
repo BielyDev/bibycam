@@ -80,8 +80,6 @@ ICONS = {
              '<path d="M21 16l-5-5L6 20"/>',
     "effects": '<path d="M10 4l1.9 5.1L17 11l-5.1 1.9L10 18l-1.9-5.1L3 11l5.1-1.9zM19 3v4M17 5h4M19 17v4M17 19h4"/>',
     "border": '<rect x="3" y="3" width="18" height="18" rx="4"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5"/>',
-    "undo": '<path d="M3 6v7h7"/><path d="M21 18a9 9 0 0 0-15.3-6.4L3 13"/>',
-    "redo": '<path d="M21 6v7h-7"/><path d="M3 18a9 9 0 0 1 15.3-6.4L21 13"/>',
     "remove": '<path d="M6 6l12 12M18 6L6 18"/>',
     "power": '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
 }
@@ -1292,12 +1290,6 @@ class MainWindow(QWidget):
         self.c_camera.setIconSize(QSize(18, 18))
         self.c_camera.activated.connect(lambda _: self.switch_camera(self.c_camera.currentData()))
         top.addWidget(self.c_camera, 1)
-        self.b_undo = self._icon_button("undo", tr("Undo") + " (Ctrl+Z)", lambda: self.travel(True))
-        self.b_redo = self._icon_button("redo", tr("Redo") + " (Ctrl+Y)", lambda: self.travel(False))
-        for b, name in ((self.b_undo, "undo"), (self.b_redo, "redo")):
-            b.setIcon(icon(name, C.card_text, disabled=C.disabled))
-            b.setAutoRepeat(True)
-            top.addWidget(b)
         top.addStretch()
         self.connection_group = QButtonGroup(self.page)
         self.b_connection = {}
@@ -1687,8 +1679,6 @@ class MainWindow(QWidget):
         if c["crop"] != "custom" and self.video.editor.isVisible():
             self.edit_crop(False)
         self.show_crop()
-        self.b_undo.setEnabled(bool(self.history.before))
-        self.b_redo.setEnabled(bool(self.history.after))
         self.b_tabs[c["panel_tab"]].setChecked(True)
         self.pages.setCurrentWidget(self.tab_pages[c["panel_tab"]])
         has_torch = bool(cam and cam.torch)

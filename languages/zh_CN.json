@@ -369,8 +369,6 @@
   "Cutout size": "抠图大小",
   "Edge softness": "边缘柔和度",
   "Finding people is not available: {error}": "人物检测不可用：{error}",
-  "Undo": "撤销",
-  "Redo": "重做",
   "Border animation": "边框动画",
   "Animation: {name}": "动画：{name}",
   "Running Light": "流光",

@@ -368,8 +368,6 @@
   "Cutout size": "Taille du détourage",
   "Edge softness": "Douceur du bord",
   "Finding people is not available: {error}": "La détection de personnes n'est pas disponible : {error}",
-  "Undo": "Annuler",
-  "Redo": "Rétablir",
   "Border animation": "Animation de la bordure",
   "Animation: {name}": "Animation : {name}",
   "Running Light": "Lumière tournante",
