@@ -17,6 +17,7 @@ Use an Android phone's camera as a webcam on Windows and Linux, over USB or Wi-F
 - Keyboard shortcuts for the camera, photos, recording and more
 - Undo and redo (Ctrl+Z and Ctrl+Y) for the image, effects, border, crop and profile changes
 - Your own effects, written inside the app with the result on the camera, and folders to organize the list
+- Animated border: a running light, a pulse or a rainbow, around any shape
 - Custom border: heart, star, hexagon and other shapes, two colors, neon glow and your own frame image
 - Virtual webcam for Discord, Zoom and other apps
 - Clean window, with only the image, to capture in streaming programs
@@ -94,6 +95,8 @@ This lasts until the phone restarts. Only use it on networks you trust: while ac
 Everything you change is saved automatically to the selected profile. The **+** creates a profile from the current image. In the three-dot menu, built-in profiles have **Reset profile**, and yours have **Rename** and **Delete**.
 
 The border can be straight, rounded, a circle or **Custom**. The custom one has other shapes, two colors, a neon glow and a frame image: a PNG or WebP with a transparent part, where the camera shows. It is stretched to the size of the camera image, and a copy is kept in the `BiByCam/Borders` folder inside Documents. For a transparent background in OBS, pick a strong green background and use the Chroma Key filter.
+
+**Animation** makes a light run around the border, or makes the border pulse or turn into a rainbow, in any of the shapes. It is a shader: to add your own, save a `.glsl` file in the `BiByCam/Borders` folder. The format is the one in [Creating an effect](#creating-an-effect), with these values: `iBorderWidth` and `iBorderLength` (of the whole outline), in pixels, and `iBorder`, where `atan(b.y, b.x)` is the way around the outline, clockwise from the top, and `b.z` is the distance to it in pixels, negative inside. The files in `shaders/border/` are examples. The values of the face, hair and people, and `iPrevious`, are not available there.
 
 ## Adding a language
 
@@ -187,7 +190,7 @@ On Linux, install scrcpy and open `BiByCam.sh`.
 ## Folders
 
 - `scripts/`: the code
-- `shaders/`: the effects
+- `shaders/`: the effects, with the animations of the border in `border/`
 - `languages/`: the translations
 - `models/`: the face, hair and person models
 - `images/`: the icon

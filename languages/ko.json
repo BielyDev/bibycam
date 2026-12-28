@@ -370,5 +370,14 @@
   "Edge softness": "가장자리 부드러움",
   "Finding people is not available: {error}": "사람 감지를 사용할 수 없습니다: {error}",
   "Undo": "실행 취소",
-  "Redo": "다시 실행"
+  "Redo": "다시 실행",
+  "Border animation": "테두리 애니메이션",
+  "Animation: {name}": "애니메이션: {name}",
+  "Running Light": "흐르는 빛",
+  "Pulse": "맥동",
+  "Rainbow": "무지개",
+  "Line length": "선 길이",
+  "Line width": "선 두께",
+  "Reverse direction": "반대 방향",
+  "Repetitions": "반복 횟수"
 }

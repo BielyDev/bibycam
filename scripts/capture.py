@@ -628,7 +628,7 @@ class Output:
             engine, img, cfg, face = self._ready
             if engine.stopping.is_set():
                 continue
-            img = painter.apply(gpu.apply(img, cfg["effects"], face), cfg)
+            img = gpu.draw(img, cfg, face, painter)
             self.errors = gpu.errors
             if not engine.stopping.is_set():
                 self.webcam.send(img)

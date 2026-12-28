@@ -370,5 +370,14 @@
   "Edge softness": "縁の柔らかさ",
   "Finding people is not available: {error}": "人物検出を利用できません: {error}",
   "Undo": "元に戻す",
-  "Redo": "やり直す"
+  "Redo": "やり直す",
+  "Border animation": "枠のアニメーション",
+  "Animation: {name}": "アニメーション: {name}",
+  "Running Light": "流れる光",
+  "Pulse": "パルス",
+  "Rainbow": "虹",
+  "Line length": "線の長さ",
+  "Line width": "線の太さ",
+  "Reverse direction": "逆方向",
+  "Repetitions": "繰り返し"
 }

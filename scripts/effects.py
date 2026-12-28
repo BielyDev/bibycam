@@ -21,6 +21,7 @@ import cv2
 import moderngl
 import numpy as np
 
+import border
 import paths
 from border import rgb, valid_color
 from face import FaceTracker, flat_mesh, mask_size
@@ -33,6 +34,7 @@ USER_FOLDER = None  # effects of the person using the app, kept outside of it
 # menu order, always from the most technical to the silliest; shaders may use any other name
 CATEGORIES = ("Enhance", "Colors", "Light and Lens", "Face", "Retro", "Fun", "Funny Face")
 OTHER = "Other"
+BORDER = "border/"  # start of the names of the shaders that animate the border
 # what a shader receives when there is no face
 NO_FACE = {"iFacePresence": 0.0, "iFaceWidth": 0.0, "iFaceCenter": (0.0,) * 3, "iEyes": (0.0,) * 4,
            "iIrises": (0.0,) * 4, "iIrisSize": 0.0, "iMouth": (0.0,) * 4}
@@ -49,6 +51,15 @@ uniform sampler2D source;
 in vec2 uv;
 out vec4 color;
 void main() { color = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).bgr, 1.0); }"""
+LAYER_SHADER = """#version 330
+uniform sampler2D image, layer;
+in vec2 uv;
+out vec4 color;
+void main() {
+    vec4 border = texture(layer, uv);
+    color = vec4(texture(image, uv).rgb * border.a + border.rgb, 1.0);
+}
+"""
 # Fits the mask of the people to the edges of the image; see person.py. Both have their first row on top.
 PERSON_SHADER = """#version 330
 uniform sampler2D source;
@@ -86,6 +97,9 @@ uniform vec4 iEyes;  // x, y of the eye on the left of the image, x, y of the ot
 uniform vec4 iIrises;  // x, y of each iris, in the same order
 uniform float iIrisSize;  // its radius, in pixels
 uniform vec4 iMouth;  // x, y, width, opening
+uniform sampler2D iBorder;  // border shaders: way around (cosine, sine) and distance to the outline
+uniform float iBorderWidth;  // in pixels
+uniform float iBorderLength;  // of the whole outline, in pixels
 uniform vec3 iResolution;
 uniform float iTime;
 uniform float iTimeDelta;
@@ -157,8 +171,9 @@ _loaded = {}
 def read(file):
     """Read a shader, re-reading only when the file changes. None if it does not exist."""
     path = FOLDER / file
-    if USER_FOLDER and not path.exists():
-        path = USER_FOLDER / file
+    users = border.USER_FOLDER if file.startswith(BORDER) else USER_FOLDER
+    if users and not path.exists():
+        path = users / Path(file).name
     try:
         stamp = path.stat().st_mtime_ns
         if file not in _loaded or _loaded[file][0] != stamp:
@@ -171,6 +186,13 @@ def read(file):
 def list_all():
     names = {p.name for folder in (FOLDER, USER_FOLDER) if folder for p in folder.glob("*.glsl")}
     shaders = [read(name) for name in names]
+    return sorted((s for s in shaders if s), key=lambda s: (s.order, s.name.casefold()))
+
+
+def list_borders():
+    """Shaders of the border: the app's own and the ones in the user's folder of frames."""
+    names = {p.name for folder in (FOLDER / BORDER, border.USER_FOLDER) if folder for p in folder.glob("*.glsl")}
+    shaders = [read(BORDER + name) for name in names]
     return sorted((s for s in shaders if s), key=lambda s: (s.order, s.name.casefold()))
 
 
@@ -369,6 +391,8 @@ class Renderer:
         self.started = self.before = time.monotonic()
         self.frame_count = 0
         self.check_at = 0.0
+        self.border_layer = None  # (what it was made for, texture)
+        self.border_map = None  # (what it was made for, texture, length)
         self.face = FaceTracker()
         self.hair = HairTracker()
         self.person = PersonFinder()
@@ -421,6 +445,62 @@ class Renderer:
             self._give_up(e)
             return img
 
+    def draw(self, img, cfg, face, painter):
+        """Effects and border. An animated border is painted here too, so the image makes a single trip."""
+        if not cfg["border_effect"] or cfg["border"] == "none" or (self.ctx is None and "" in self.errors):
+            return painter.apply(self.apply(img, cfg["effects"], face), cfg)
+        try:
+            active_effects = [(i, e) for i, e in enumerate(cfg["effects"]) if e["enabled"]]
+            return self._render(img, active_effects, face, cfg, painter)
+        except Exception as e:
+            self._give_up(e)
+            return painter.apply(img, cfg)
+
+    def _draw_border(self, source, turn, prog, vao, cfg, painter, now):
+        """Paint the border over the image and animate it. Returns the final texture."""
+        width, height = self.size
+        key = painter.update(width, height, cfg)
+        if not self.border_layer or self.border_layer[0] != key:
+            if not self.border_layer:
+                texture = self.ctx.texture(self.size, 4)
+                texture.repeat_x = texture.repeat_y = False
+            else:
+                texture = self.border_layer[1]
+            texture.write(np.ascontiguousarray(painter.layer(cfg)[::-1]))
+            self.border_layer = key, texture
+        key = width, height, border.shape_of(cfg), cfg["border_radius"]
+        if not self.border_map or self.border_map[0] != key:
+            values, length = border.around(width, height, cfg)
+            if self.border_map:
+                self.border_map[1].release()
+            texture = self.ctx.texture(values.shape[1::-1], 4, values[::-1].astype(np.float16).tobytes(), dtype="f2")
+            texture.repeat_x = texture.repeat_y = False
+            self.border_map = key, texture, length
+        source.use(0)
+        self.border_layer[1].use(6)
+        self.swap[turn][1].use()
+        self.layer_vao.render(moderngl.TRIANGLES, 3)
+        effect, shader = {"values": cfg["border_values"]}, self.programs[BORDER + cfg["border_effect"]][0]
+        values = {c.name: value(effect, c) for c in shader.controls} if shader else {}
+        values.update({"iResolution": (width, height, 1.0), "iTime": now - self.started, "iChannel0": 0, "iBorder": 6,
+                       "iBorderWidth": cfg["border_thickness"] * min(width, height) / 1080,
+                       "iBorderLength": self.border_map[2]})
+        for name, v in values.items():
+            if name in prog:
+                prog[name].value = tuple(n / 255 for n in rgb(v)) if isinstance(v, str) else v
+        self.swap[turn][0].use(0)
+        self.border_map[1].use(6)
+        self.swap[1 - turn][1].use()
+        vao.render(moderngl.TRIANGLES, 3)
+        return self.swap[1 - turn][0]
+
+    def _read(self, texture):
+        texture.use(0)
+        self.final[1].use()
+        self.vao_copia.render(moderngl.TRIANGLES, 3)
+        self.final[1].read_into(self.buffer, components=4, alignment=1)
+        return cv2.cvtColor(self.buffer, cv2.COLOR_BGRA2BGR)
+
     def _open(self):
         self.ctx = None
         if sys.platform != "win32":
@@ -433,6 +513,9 @@ class Renderer:
         self.vao_copia = self.ctx.vertex_array(self.copy_program, [])
         self.person_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=PERSON_SHADER)
         self.person_program["edges"].value = 1
+        self.layer_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=LAYER_SHADER)
+        self.layer_program["layer"].value = 6
+        self.layer_vao = self.ctx.vertex_array(self.layer_program, [])
         self.person_vao = self.ctx.vertex_array(self.person_program, [])
 
     def _texture(self, bits="f2"):
@@ -467,12 +550,14 @@ class Renderer:
             self.input_texture.release()
             self.face_texture.release()
             self.hair_texture.release()
+            if self.border_layer:
+                self.border_layer[1].release()
             for part in self.person_mask or ():
                 part.release()
             if self.face_map:
                 for part in self.face_map:
                     part.release()
-        self.history, self.size = {}, None
+        self.history, self.size, self.border_layer = {}, None, None
 
     def _program(self, file, check):
         """Compile when the file changes. On error, keep using the last good version."""
@@ -552,7 +637,7 @@ class Renderer:
             self.person_vao.render(moderngl.TRIANGLES, 3)
         texture.use(5)
 
-    def _render(self, img, active_effects, face):
+    def _render(self, img, active_effects, face, cfg=None, painter=None):
         if self.ctx is None:
             self._open()
         height, width = img.shape[:2]
@@ -631,11 +716,12 @@ class Renderer:
                 f.release()
                 t.release()
 
-        source.use(0)
-        self.final[1].use()
-        self.vao_copia.render(moderngl.TRIANGLES, 3)
-        self.final[1].read_into(self.buffer, components=4, alignment=1)
-        return cv2.cvtColor(self.buffer, cv2.COLOR_BGRA2BGR)
+        if not cfg:
+            return self._read(source)
+        prog, vao = self._program(BORDER + cfg["border_effect"], check)
+        if not prog:
+            return painter.apply(self._read(source), cfg)
+        return self._read(self._draw_border(source, turn, prog, vao, cfg, painter, now))
 
     def close(self):
         with self.face_lock:
@@ -648,5 +734,5 @@ class Renderer:
                 self.ctx.release()
             except Exception:
                 pass
-        self.ctx = self.size = None
+        self.ctx = self.size = self.border_layer = self.border_map = None
         self.programs, self.history = {}, {}

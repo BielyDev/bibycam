@@ -1090,6 +1090,7 @@ class MainWindow(QWidget):
         self.setFocus()
         self.watcher = QTimer(self, interval=700)  # notices shaders edited elsewhere
         self.watcher.timeout.connect(self.show_effects)
+        self.watcher.timeout.connect(self.show_border_effect)
         self.shortcuts = hotkeys.Shortcuts(self)
         self.shortcuts.pressed.connect(self.run_shortcut, Qt.ConnectionType.QueuedConnection)
         self.apply_shortcuts()
@@ -1578,6 +1579,15 @@ class MainWindow(QWidget):
             self.c_shape.addItem(tr("Shape: {name}").format(name=tr(text)), shape)
         self.c_shape.activated.connect(lambda _: self.change("border_shape", self.c_shape.currentData()))
         v.addWidget(self.c_shape)
+        self.c_border_effect = Picker()
+        self.c_border_effect.setAccessibleName(tr("Border animation"))
+        self.c_border_effect.activated.connect(lambda _: self.choose_border_effect(self.c_border_effect.currentData()))
+        v.addWidget(self.c_border_effect)
+        self.border_effect = QFrame(objectName="card")  # its controls, made by show_border_effect()
+        QVBoxLayout(self.border_effect).setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.border_effect)
+        self._border_shape = self._border_list = None
+        self.border_effect_bars = []
         self.border_rows, self.border_bars, self.border_colors = {}, {}, {}
         for name, text, maximum in (("border_radius", tr("Roundness"), 100),
                                     ("border_thickness", tr("Thickness"), round(border.MAX_THICKNESS)),
@@ -1970,6 +1980,49 @@ class MainWindow(QWidget):
             number.setText(f"{c[name] * 100:.0f}%" if scale == 100 else f"{c[name]:.0f} px")
         for name, b in self.border_colors.items():
             b.display(c[name])
+        self.show_border_effect()
+
+    def choose_border_effect(self, file):
+        shader = effects.read(effects.BORDER + file) if file else None
+        self.change_many({"border_effect": file, "border_values": effects.new(shader)["values"] if shader else {}})
+
+    def show_border_effect(self):
+        """Update the animation of the border; only rebuild its controls when it or its file changes."""
+        file, on = self.cfg["border_effect"], self.cfg["border"] != "none"
+        options = [("", tr("None")), *((Path(s.file).name, tr(s.name)) for s in effects.list_borders())]
+        if file and file not in dict(options):
+            options.append((file, file))
+        if options != self._border_list:
+            self._border_list = options
+            self.c_border_effect.clear()
+            for name, text in options:
+                self.c_border_effect.addItem(tr("Animation: {name}").format(name=text), name)
+        self.c_border_effect.setCurrentIndex(self.c_border_effect.findData(file))
+        self.c_border_effect.setVisible(on)
+        shader = effects.read(effects.BORDER + file) if file else None
+        shape = file, shader and shader.controls
+        if shape != self._border_shape:
+            self._border_shape = shape
+            layout = self.border_effect.layout()
+            if old := layout.takeAt(0):
+                old.widget().hide()
+                old.widget().deleteLater()
+            body = QWidget()
+            inner = QVBoxLayout(body)
+            inner.setContentsMargins(14, 12, 14, 12)
+            inner.setSpacing(12)
+            self.l_border_error = label("", "error")
+            self.l_border_error.setWordWrap(True)
+            inner.addWidget(self.l_border_error)
+            self.border_effect_bars = self._shader_controls(
+                inner, shader, tr(shader.name) if shader else file,
+                lambda k, v: self.change("border_values", {**self.cfg["border_values"], k: v}))
+            layout.addWidget(body)
+        self._show_controls(self.border_effect_bars, {"values": self.cfg["border_values"]})
+        error = self.output.errors.get(effects.BORDER + file, "") or self.output.errors.get("", "") if file else ""
+        self.l_border_error.setText(error)
+        self.l_border_error.setVisible(bool(error))
+        self.border_effect.setVisible(on and bool(file) and bool(error or self.border_effect_bars))
 
     def choose_border_image(self):
         path, _ = QFileDialog.getOpenFileName(self, tr("Frame image"), str(media_folder("Pictures").parent),
@@ -2019,15 +2072,7 @@ class MainWindow(QWidget):
             is_open = "effect:" + e["file"] not in self.cfg["collapsed"]
             body.setVisible(is_open and bool(bars))
             fold.setIcon(icon("opened" if is_open else "closed", C.card_muted))
-            for control, bar, number in bars:
-                v = effects.value(e, control)
-                if control.color:
-                    bar.display(v)
-                    continue
-                bar.blockSignals(True)
-                bar.setValue(round((v - control.minimum) / (control.maximum - control.minimum) * 100))
-                bar.blockSignals(False)
-                number.setText(f"{v:.0f}" if control.maximum - control.minimum > 10 else f"{v:.2f}")
+            self._show_controls(bars, e)
         self.show_effect_errors()
 
     def _folder_card(self, name):
@@ -2092,28 +2137,44 @@ class MainWindow(QWidget):
         inner = QVBoxLayout(body)
         inner.setContentsMargins(6, 4, 6, 2)
         inner.setSpacing(12)
+        bars = self._shader_controls(inner, shader, name.text(), lambda k, v: self.change_effect(
+            i, values={**self.cfg["effects"][i]["values"], k: v}))
+        c.addWidget(body)
+        return card, name, body, switch, bars, error
+
+    def _shader_controls(self, layout, shader, name, change):
+        """One control for each uniform of the shader. change(uniform, value) is called when it moves."""
         bars = []
         for control in shader.controls if shader else ():
             if control.color:
-                b = ColorButton(f"{name.text()}: {tr(control.label)}")
-                b.changed.connect(lambda v, k=control: self.change_effect(i, values={
-                    **self.cfg["effects"][i]["values"], k.name: v}))
+                b = ColorButton(f"{name}: {tr(control.label)}")
+                b.changed.connect(lambda v, k=control: change(k.name, v))
                 row = QHBoxLayout()
                 row.addWidget(label(tr(control.label), "muted"), 1)
                 row.addWidget(b)
-                inner.addLayout(row)
+                layout.addLayout(row)
                 bars.append((control, b, None))
                 continue
             number = label("", "value")
             span = control.maximum - control.minimum
             bar = Slider(0, 100, default=round((control.default - control.minimum) / span * 100))
-            bar.setAccessibleName(f"{name.text()}: {tr(control.label)}")
-            bar.valueChanged.connect(lambda v, k=control, f=span: self.change_effect(i, values={
-                **self.cfg["effects"][i]["values"], k.name: round(k.minimum + v / 100 * f, 4)}))
-            inner.addLayout(self._control_row(label(tr(control.label), "muted"), number, bar))
+            bar.setAccessibleName(f"{name}: {tr(control.label)}")
+            bar.valueChanged.connect(lambda v, k=control, f=span: change(k.name, round(k.minimum + v / 100 * f, 4)))
+            layout.addLayout(self._control_row(label(tr(control.label), "muted"), number, bar))
             bars.append((control, bar, number))
-        c.addWidget(body)
-        return card, name, body, switch, bars, error
+        return bars
+
+    @staticmethod
+    def _show_controls(bars, effect):
+        for control, bar, number in bars:
+            v = effects.value(effect, control)
+            if control.color:
+                bar.display(v)
+                continue
+            bar.blockSignals(True)
+            bar.setValue(round((v - control.minimum) / (control.maximum - control.minimum) * 100))
+            bar.blockSignals(False)
+            number.setText(f"{v:.0f}" if control.maximum - control.minimum > 10 else f"{v:.2f}")
 
     def show_effect_errors(self):
         errors = self.output.errors

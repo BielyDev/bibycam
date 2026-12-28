@@ -369,5 +369,14 @@
   "Edge softness": "Мягкость края",
   "Finding people is not available: {error}": "Распознавание людей недоступно: {error}",
   "Undo": "Отменить",
-  "Redo": "Повторить"
+  "Redo": "Повторить",
+  "Border animation": "Анимация рамки",
+  "Animation: {name}": "Анимация: {name}",
+  "Running Light": "Бегущий огонь",
+  "Pulse": "Пульс",
+  "Rainbow": "Радуга",
+  "Line length": "Длина линии",
+  "Line width": "Ширина линии",
+  "Reverse direction": "Обратное направление",
+  "Repetitions": "Повторения"
 }

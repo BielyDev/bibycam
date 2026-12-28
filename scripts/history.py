@@ -18,6 +18,10 @@ def state(cfg):
     return {k: cfg[k] for k in KEYS}
 
 
+def _changed(old, new):
+    return {k for k in {**old, **new} if old.get(k) != new.get(k)}
+
+
 def _gesture(old, new):
     """What a gradual change acts on, or None if the change is a step of its own."""
     keys = [k for k in KEYS if old[k] != new[k]]
@@ -25,12 +29,15 @@ def _gesture(old, new):
         return None
     if keys[0] in GRADUAL:
         return keys[0]
+    if keys[0] == "border_values":
+        names = _changed(old["border_values"], new["border_values"])
+        return ("border", *names) if len(names) == 1 else None
     if keys[0] == "effects" and len(old["effects"]) == len(new["effects"]):
         different = [(i, a, b) for i, (a, b) in enumerate(zip(old["effects"], new["effects"])) if a != b]
         if len(different) == 1:
             i, a, b = different[0]
             if {**a, "values": 0} == {**b, "values": 0}:
-                names = {k for k in {**a["values"], **b["values"]} if a["values"].get(k) != b["values"].get(k)}
+                names = _changed(a["values"], b["values"])
                 return ("effect", i, a["file"], *names) if len(names) == 1 else None
     return None
 

@@ -13,7 +13,9 @@ SHAPES = {"straight": "Straight", "rounded": "Rounded", "circle": "Circle", "hex
           "heart": "Heart", "star": "Star"}  # of the custom border
 DEFAULTS = dict(border="none", border_thickness=8.0, border_radius=0.15,
               border_color="#ffffff", border_background="#000000",
-              border_shape="heart", border_color2="#ff5fa2", border_glow=0.3, border_image="")
+              border_shape="heart", border_color2="#ff5fa2", border_glow=0.3, border_image="",
+              border_effect="", border_values={})  # a shader of shaders/border/ and its controls
+PAINTED = tuple(k for k in DEFAULTS if k not in ("border_effect", "border_values"))
 MAX_THICKNESS = 60.0  # in pixels, for a 1080-line image
 GLOW_REACH = 160  # in the same pixels, with the glow at the maximum
 USER_FOLDER = None  # frame images chosen by the user; set when the app opens
@@ -40,6 +42,10 @@ def validate(cfg):
     cfg["border_glow"] = min(max(cfg["border_glow"], 0.0), 1.0)
     if Path(cfg["border_image"]).name != cfg["border_image"]:  # only files of the folder
         cfg["border_image"] = ""
+    if Path(cfg["border_effect"]).name != cfg["border_effect"] or not cfg["border_effect"].endswith(".glsl"):
+        cfg["border_effect"] = ""
+    cfg["border_values"] = {k: v if isinstance(v, str) else float(v) for k, v in cfg["border_values"].items()
+                            if type(v) in (int, float) or (type(v) is str and valid_color(v, None))}
 
 
 class NoTransparency(ValueError):
@@ -121,6 +127,53 @@ def _distance(width, height, shape, roundness):
     return cv2.GaussianBlur(outside - inside, (0, 0), 1)  # the mask has no half pixels: smooth its steps
 
 
+def shape_of(cfg):
+    return cfg["border_shape"] if cfg["border"] == "custom" else cfg["border"]
+
+
+def _path(width, height, shape, roundness):
+    """Points close to each other along the outline, clockwise from the top, in pixels."""
+    if shape not in ("straight", "rounded", "circle"):
+        corners = _outline(shape) * (min(width, height) / 2 - 1)
+    else:
+        half_w, half_h, radius = width / 2, height / 2, 0.0
+        if shape == "circle":
+            half_w = half_h = radius = min(half_w, half_h)
+        elif shape == "rounded":
+            radius = roundness * min(half_w, half_h)
+        arc = np.linspace(0, np.pi / 2, 90)
+        corners = [(0, -half_h)]
+        for n, (x, y) in enumerate(((1, -1), (1, 1), (-1, 1), (-1, -1))):
+            angle = arc + (n - 1) * np.pi / 2
+            corners += zip(x * (half_w - radius) + radius * np.cos(angle), y * (half_h - radius) + radius * np.sin(angle))
+        corners = np.array(corners)
+    corners = np.vstack([corners, corners[:1]])
+    steps = np.hypot(*np.diff(corners, axis=0).T)
+    corners, steps = corners[np.append(True, steps > 1e-6)], steps[steps > 1e-6]
+    way = np.append(0, np.cumsum(steps))
+    at = np.linspace(0, way[-1], int(way[-1] * 2), endpoint=False)
+    points = np.stack([np.interp(at, way, corners[:, i]) for i in (0, 1)], 1) + (width / 2, height / 2)
+    return points, at / way[-1], way[-1]
+
+
+def around(width, height, cfg):
+    """(map, length) for the shaders of the border. For each pixel of the map: how far around the outline its
+    nearest point is, as the cosine and sine of an angle, and the distance to it, negative inside."""
+    scale = min(1.0, 960 / max(width, height))
+    w, h = max(round(width * scale), 1), max(round(height * scale), 1)
+    points, way, length = _path(w, h, shape_of(cfg), cfg["border_radius"])
+    x = np.clip(points[:, 0].astype(int), 0, w - 1)
+    y = np.clip(points[:, 1].astype(int), 0, h - 1)
+    empty = np.full((h, w), 255, np.uint8)
+    empty[y, x] = 0
+    _, labels = cv2.distanceTransformWithLabels(empty, cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
+    angle = np.zeros(labels.max() + 1, np.float32)
+    angle[labels[y, x]] = way * 2 * np.pi
+    angle = angle[labels]
+    distance = _distance(w, h, shape_of(cfg), cfg["border_radius"]).astype(np.float32) / scale
+    return cv2.merge([np.cos(angle), np.sin(angle), distance, np.ones_like(distance)]), length / scale
+
+
 class BorderPainter:
     """Apply the border. Prepares the mask once and reuses it until something changes."""
 
@@ -130,14 +183,7 @@ class BorderPainter:
     def apply(self, img, cfg):
         if cfg["border"] == "none":
             return img
-        height, width = img.shape[:2]
-        key = width, height, *(cfg[k] for k in DEFAULTS)
-        if key != self.key:
-            if cfg["border"] == "custom":
-                self._prepare_custom(width, height, cfg)
-            else:
-                self._prepare(width, height, cfg)
-            self.key = key
+        self.update(*img.shape[1::-1], cfg)
         if cfg["border"] == "custom":
             return cv2.blendLinear(img, self.paint, self.keep, self.cover)
         output = img.copy()
@@ -146,6 +192,27 @@ class BorderPainter:
             pixels = output.reshape(-1, 3)
             pixels[self.edge] = pixels[self.edge] * self.weight + self.addition
         return output
+
+    def update(self, width, height, cfg):
+        """Prepare the mask if something changed, and return what it was made for."""
+        key = width, height, *(cfg[k] for k in PAINTED)
+        if key != self.key:
+            if cfg["border"] == "custom":
+                self._prepare_custom(width, height, cfg)
+            else:
+                self._prepare(width, height, cfg)
+            self.key = key
+        return key
+
+    def layer(self, cfg):
+        """The border for the graphics card: RGB to add to the image, and how much of the image stays."""
+        if cfg["border"] == "custom":
+            paint = cv2.multiply(self.paint, cv2.merge([self.cover] * 3), dtype=cv2.CV_8U)
+            keep = cv2.convertScaleAbs(self.keep, alpha=255)
+        else:
+            paint, keep = self.paint, np.where(self.covered, 0, 255).astype(np.uint8)
+            keep.reshape(-1)[self.edge] = np.round(self.weight[:, 0] * 255)
+        return cv2.merge([*cv2.split(paint)[::-1], keep])
 
     def _prepare(self, width, height, cfg):
         shorter = min(width, height)

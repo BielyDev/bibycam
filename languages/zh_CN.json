@@ -370,5 +370,14 @@
   "Edge softness": "边缘柔和度",
   "Finding people is not available: {error}": "人物检测不可用：{error}",
   "Undo": "撤销",
-  "Redo": "重做"
+  "Redo": "重做",
+  "Border animation": "边框动画",
+  "Animation: {name}": "动画：{name}",
+  "Running Light": "流光",
+  "Pulse": "脉动",
+  "Rainbow": "彩虹",
+  "Line length": "线条长度",
+  "Line width": "线条宽度",
+  "Reverse direction": "反转方向",
+  "Repetitions": "重复次数"
 }

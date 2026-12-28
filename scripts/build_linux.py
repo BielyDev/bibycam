@@ -25,9 +25,9 @@ def main():
     _, server, version = capture.find_scrcpy()
     content = {name: ROOT / name for name in FILES}
     for folder in FOLDERS:
-        for file in sorted((ROOT / folder).iterdir()):
-            if file.is_file() and file.name not in UNUSED:
-                content[f"{folder}/{file.name}"] = file
+        for file in sorted((ROOT / folder).rglob("*")):
+            if file.is_file() and file.name not in UNUSED and "__pycache__" not in file.parts:
+                content[file.relative_to(ROOT).as_posix()] = file
     content["scrcpy/scrcpy-server"] = Path(server)
     license_file = Path(server).with_name("LICENSE.txt")
     if license_file.exists():

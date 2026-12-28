@@ -369,5 +369,14 @@
   "Edge softness": "Morbidezza del bordo",
   "Finding people is not available: {error}": "Il rilevamento delle persone non è disponibile: {error}",
   "Undo": "Annulla",
-  "Redo": "Ripeti"
+  "Redo": "Ripeti",
+  "Border animation": "Animazione del bordo",
+  "Animation: {name}": "Animazione: {name}",
+  "Running Light": "Luce in corsa",
+  "Pulse": "Pulsazione",
+  "Rainbow": "Arcobaleno",
+  "Line length": "Lunghezza della linea",
+  "Line width": "Larghezza della linea",
+  "Reverse direction": "Inverti direzione",
+  "Repetitions": "Ripetizioni"
 }
