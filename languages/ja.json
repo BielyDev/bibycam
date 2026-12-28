@@ -363,5 +363,10 @@
   "Custom crop": "カスタム",
   "Show or hide the effects. Drag to move the folder": "エフェクトの表示／非表示。ドラッグでフォルダーを移動",
   "Show or hide the controls. Drag to move the effect": "設定の表示／非表示。ドラッグでエフェクトを移動",
-  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "ショートカットをクリックし、F9などのキー、またはAlt+Gなどの組み合わせを押します。Escでキャンセル、Backspaceで削除します。"
+  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "ショートカットをクリックし、F9などのキー、またはAlt+Gなどの組み合わせを押します。Escでキャンセル、Backspaceで削除します。",
+  "Remove Background": "背景を削除",
+  "Color over the background": "背景に重ねる色",
+  "Cutout size": "切り抜きの大きさ",
+  "Edge softness": "縁の柔らかさ",
+  "Finding people is not available: {error}": "人物検出を利用できません: {error}"
 }

@@ -362,5 +362,10 @@
   "Custom crop": "Свой",
   "Show or hide the effects. Drag to move the folder": "Показать или скрыть эффекты. Перетащите, чтобы переместить папку",
   "Show or hide the controls. Drag to move the effect": "Показать или скрыть настройки. Перетащите, чтобы переместить эффект",
-  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "Нажмите на сочетание и введите одну клавишу, например F9, или комбинацию, например Alt+G. Esc отменяет, Backspace удаляет."
+  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "Нажмите на сочетание и введите одну клавишу, например F9, или комбинацию, например Alt+G. Esc отменяет, Backspace удаляет.",
+  "Remove Background": "Удалить фон",
+  "Color over the background": "Цвет поверх фона",
+  "Cutout size": "Размер вырезки",
+  "Edge softness": "Мягкость края",
+  "Finding people is not available: {error}": "Распознавание людей недоступно: {error}"
 }

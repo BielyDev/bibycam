@@ -26,6 +26,7 @@ from border import rgb, valid_color
 from face import FaceTracker, flat_mesh, mask_size
 from hair import HairTracker
 from i18n import tr
+from person import PersonFinder, edge_size
 
 FOLDER = paths.APP / "shaders"
 USER_FOLDER = None  # effects of the person using the app, kept outside of it
@@ -48,6 +49,16 @@ uniform sampler2D source;
 in vec2 uv;
 out vec4 color;
 void main() { color = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).bgr, 1.0); }"""
+# Fits the mask of the people to the edges of the image; see person.py. Both have their first row on top.
+PERSON_SHADER = """#version 330
+uniform sampler2D source;
+uniform sampler2D edges;
+in vec2 uv;
+out vec4 color;
+void main() {
+    vec2 at = vec2(uv.x, 1.0 - uv.y), edge = texture(edges, at).rg;
+    color = vec4(clamp(dot(texture(source, at).bgr, vec3(0.299, 0.587, 0.114)) * edge.x + edge.y, 0.0, 1.0));
+}"""
 # Draws the face mesh with its flat position as the color.
 MESH_VERTEX_SHADER = """#version 330
 in vec3 position;
@@ -67,6 +78,7 @@ uniform sampler2D iPrevious;  // this effect's result on the previous frame
 uniform sampler2D iFace;  // face areas: skin, lips, inside of the mouth, eyes
 uniform sampler2D iFaceMap;  // x, y on the face opened flat; z is 1 on the face
 uniform sampler2D iHair;  // the hair, in .r
+uniform sampler2D iPerson;  // the people, in .r
 uniform float iFacePresence;  // 0 without a face, 1 with one, in between while it fades
 uniform float iFaceWidth;  // in pixels
 uniform vec3 iFaceCenter;  // x, y, tilt in radians
@@ -359,6 +371,7 @@ class Renderer:
         self.check_at = 0.0
         self.face = FaceTracker()
         self.hair = HairTracker()
+        self.person = PersonFinder()
         self.face_lock = threading.Lock()
 
     def prepare(self):
@@ -372,22 +385,30 @@ class Renderer:
         self.close()
         self.errors = {"": tr("The graphics card rejected the effects: {error}").format(error=error)[:200]}
 
-    def _uses_face(self, file):
+    def _uses(self, file, *names):
         prog = self.programs.get(file, (None, None))[1]
-        return bool(prog) and any(name in prog for name in ("iFace", "iFaceMap", "iHair", *NO_FACE))
+        return bool(prog) and any(name in prog for name in names)
+
+    def _uses_face(self, file):
+        return self._uses(file, "iFace", "iFaceMap", "iHair", *NO_FACE)
 
     def find_face(self, img, items):
         """(mask, shader values) for apply(). May run in another thread, ahead of the frame being drawn."""
-        files = [e["file"] for e in items if e["enabled"] and self._uses_face(e["file"])]
+        active = [e["file"] for e in items if e["enabled"]]
+        files = [f for f in active if self._uses_face(f)]
+        person = {}
+        if any(self._uses(f, "iPerson") for f in active):
+            with self.face_lock:
+                person = {"person edges": self.person.find(img)}
         if not files:
-            return None, {}
+            return None, person
         with self.face_lock:
             mask, values = self.face.find(img, draw=any("iFace" in self.programs[f][1] for f in files))
             if values and any("iHair" in self.programs[f][1] for f in files):
                 hair = self.hair.find(img, self.face.points, mask_size(img.shape[1], img.shape[0]))
                 if hair is not None:
                     values["hair"] = cv2.convertScaleAbs(hair, alpha=values["iFacePresence"])
-            return mask, values
+            return mask, {**values, **person}
 
     def apply(self, img, items, face=None):
         """Apply the effects. Without the result of find_face(), look for the face here."""
@@ -410,6 +431,9 @@ class Renderer:
         self.ctx = self.ctx or moderngl.create_context(standalone=True, require=330)
         self.copy_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=COPY_SHADER)
         self.vao_copia = self.ctx.vertex_array(self.copy_program, [])
+        self.person_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=PERSON_SHADER)
+        self.person_program["edges"].value = 1
+        self.person_vao = self.ctx.vertex_array(self.person_program, [])
 
     def _texture(self, bits="f2"):
         t = self.ctx.texture(self.size, 4, dtype=bits)
@@ -429,6 +453,7 @@ class Renderer:
         self.face_drawn = False
         self.hair_texture = self.ctx.texture(self.face_texture.size, 1, alignment=1)
         self.hair_texture.repeat_x = self.hair_texture.repeat_y = False
+        self.person_mask = None  # only created if an effect uses it
         self.face_map = None  # only created if an effect uses it
         self.swap = [self._texture(), self._texture()]
         self.final = self._texture("f1")
@@ -442,6 +467,8 @@ class Renderer:
             self.input_texture.release()
             self.face_texture.release()
             self.hair_texture.release()
+            for part in self.person_mask or ():
+                part.release()
             if self.face_map:
                 for part in self.face_map:
                     part.release()
@@ -508,6 +535,23 @@ class Renderer:
         self.face_drawn = mask is not None
         self.face_texture.use(2)
 
+    def _draw_person(self, edges):
+        """Draw the mask of the people of this frame. Without it nobody is marked, so the background never leaks."""
+        if not self.person_mask:
+            texture = self.ctx.texture(self.size, 1)
+            values = self.ctx.texture(edge_size(*self.size), 2, dtype="f4")
+            for t in (texture, values):
+                t.repeat_x = t.repeat_y = False
+            self.person_mask = self.ctx.framebuffer([texture]), texture, values
+        target, texture, values = self.person_mask
+        target.use()
+        target.clear()
+        if edges is not None:
+            values.write(edges)
+            values.use(1)
+            self.person_vao.render(moderngl.TRIANGLES, 3)
+        texture.use(5)
+
     def _render(self, img, active_effects, face):
         if self.ctx is None:
             self._open()
@@ -520,13 +564,19 @@ class Renderer:
             self.check_at = now + 0.5
         default = {"iResolution": (width, height, 1.0), "iTime": now - self.started,
                   "iTimeDelta": now - self.before, "iFrame": self.frame_count,
-                  "iChannel0": 0, "iPrevious": 1, "iFace": 2, "iFaceMap": 3, "iHair": 4, **NO_FACE}
+                  "iChannel0": 0, "iPrevious": 1, "iFace": 2, "iFaceMap": 3, "iHair": 4, "iPerson": 5, **NO_FACE}
         self.before = now
         self.frame_count += 1
 
         programs = [self._program(effect["file"], check) for _, effect in active_effects]
         face_files = [effect["file"] for _, effect in active_effects
                       if self._uses_face(effect["file"])]
+        person_files = [effect["file"] for _, effect in active_effects if self._uses(effect["file"], "iPerson")]
+        if person_files:
+            face = face or self.find_face(img, [e for _, e in active_effects])
+            if error := self.person.error:
+                message = tr("Finding people is not available: {error}").format(error=error)[:200]
+                self.errors = {**self.errors, **dict.fromkeys(person_files, message)}
         if face_files:
             face = face or self.find_face(img, [e for _, e in active_effects])
             self._use_mask(face[0])
@@ -544,6 +594,8 @@ class Renderer:
 
         self.input_texture.write(img)
         self.input_texture.use(0)
+        if person_files:
+            self._draw_person(face[1].get("person edges"))
         self.swap[0][1].use()
         self.vao_copia.render(moderngl.TRIANGLES, 3)
         source, turn = self.swap[0][0], 1
@@ -589,6 +641,7 @@ class Renderer:
         with self.face_lock:
             self.face.close()
             self.hair.close()
+            self.person.close()
         if self.ctx:
             try:
                 self._release_textures()

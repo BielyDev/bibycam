@@ -363,5 +363,10 @@
   "Custom crop": "사용자 지정",
   "Show or hide the effects. Drag to move the folder": "효과 표시/숨기기. 드래그하여 폴더 이동",
   "Show or hide the controls. Drag to move the effect": "컨트롤 표시/숨기기. 드래그하여 효과 이동",
-  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "단축키를 클릭하고 F9 같은 키나 Alt+G 같은 조합을 누르세요. Esc는 취소, Backspace는 제거입니다."
+  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "단축키를 클릭하고 F9 같은 키나 Alt+G 같은 조합을 누르세요. Esc는 취소, Backspace는 제거입니다.",
+  "Remove Background": "배경 제거",
+  "Color over the background": "배경 위 색상",
+  "Cutout size": "오려내기 크기",
+  "Edge softness": "가장자리 부드러움",
+  "Finding people is not available: {error}": "사람 감지를 사용할 수 없습니다: {error}"
 }

@@ -11,6 +11,7 @@ Use an Android phone's camera as a webcam on Windows and Linux, over USB or Wi-F
 - Mirroring and flashlight
 - GLSL effects on the graphics card: noise reduction, sharpen, bloom, vignette, Color Ramp and more
 - Zoom, flashlight, rotation and adjustments change live; camera, quality and fps reopen the camera while keeping the last image
+- Background removal: a solid color, for Chroma Key, or blur
 - Face effects: makeup, eye and hair color, lighting, outline, anime blush and a privacy mask for the eyes or the whole face
 - Crop over the camera image: square, vertical or any area you choose, with the border around the crop
 - Keyboard shortcuts for the camera, photos, recording and more
@@ -111,6 +112,12 @@ On Windows they work with any program in front, and while BiByCam is open no oth
 
 In **EFFECTS**, **+** > **New folder** groups effects of the list. A folder can be closed, moved, renamed and turned on or off as a whole. Drag an effect by its name to change its order, or to put it in a folder or take it out; folders can be dragged too. The three-dot menu does the same. Effects are drawn from top to bottom, so moving one to a folder may change the result.
 
+## Removing the background
+
+**Remove Background**, in the Enhance group, keeps the people and covers the rest with a color. Lower **Color over the background** to see the background blurred instead. The virtual webcam cannot send transparency: for a transparent background in OBS, keep the green and add the Chroma Key filter. Things you hold may be removed too, and parts of the background may show for a moment, so do not rely on it to hide something private.
+
+Leave it after the effects that adjust the image and before the ones that move it, such as Mirror.
+
 ## Privacy mask
 
 **Privacy Mask**, in the Face group, hides the eyes or the whole face with pixels, blur or a solid color. While no face is found, it covers the whole image, unless you turn that off. It follows only one face, so other people in the image are not hidden. Pixels and blur can sometimes be partly undone: for the best protection, use the solid color. Leave it at the top of the list, so the other effects, such as Mirror, only receive the image already covered, and check the image before going live: if the graphics card rejects the effects, the image appears without them.
@@ -139,6 +146,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 - `iPrevious` is this effect's result on the previous frame.
 - `iFace` has the areas of the face: skin in `.r`, lips in `.g`, inside of the mouth in `.b` and eyes in `.a`, from 0 to 1. The face is only looked for when an active effect uses these values, and everything runs on your computer.
 - `iHair` has the hair of the person whose face was found, in `.r`, from 0 to 1.
+- `iPerson` has everyone in the image, in `.r`: 1 on the people and 0 on the background.
 - For effects that follow the face, with positions in pixels like `fragCoord`: `iFacePresence` (0 without a face, 1 with one), `iFaceWidth`, `iFaceCenter` (x, y, tilt), `iEyes` (x, y of each eye), `iIrises` (x, y of each iris), `iIrisSize` (its radius) and `iMouth` (x, y, width, opening). `iFaceMap` sticks a drawing to the skin, even when the head turns: in `texelFetch(iFaceMap, ivec2(fragCoord), 0)`, `.xy` is the position on the face opened flat (0 to 1, with the nose near 0.5, 0.45) and `.z` is 1 on the face. They refer to the camera image, so effects that move the image, such as Caricature and Mirror, work best at the end of the list.
 - `iResolution`, `iTime`, `iTimeDelta`, `iFrame` and `iMouse` (always zero) are also available.
 - The image updates when you save the file. If there is an error, it appears in the panel and the last good version keeps running.
@@ -180,7 +188,7 @@ On Linux, install scrcpy and open `BiByCam.sh`.
 - `scripts/`: the code
 - `shaders/`: the effects
 - `languages/`: the translations
-- `models/`: the face and hair models
+- `models/`: the face, hair and person models
 - `images/`: the icon
 - `tests/`: checks that run on Linux, in GitHub Actions
 
@@ -192,6 +200,7 @@ In `scripts/`:
 - `effects.py`: reads and runs the shaders
 - `face.py`: finds the face for the face effects, with the model in `models/`
 - `hair.py`: finds the hair for the hair effects
+- `person.py`: finds the people, to remove the background
 - `effect_drag.py`: dragging the effects of the panel
 - `hotkeys.py`: the keyboard shortcuts
 - `border.py`: image shape and frame

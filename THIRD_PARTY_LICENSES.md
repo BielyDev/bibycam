@@ -1,6 +1,6 @@
 # Third-party licenses
 
-BiByCam is distributed under the [GPL v3](LICENSE), or any later version. It uses the components below, each under its own license. Only the face and hair models are included in this repository. The Windows package also includes the others, except OBS Studio, with their license texts in the `licenses` folder.
+BiByCam is distributed under the [GPL v3](LICENSE), or any later version. It uses the components below, each under its own license. Only the face, hair and person models are included in this repository. The Windows package also includes the others, except OBS Studio, with their license texts in the `licenses` folder.
 
 | Component | Use | License |
 |---|---|---|
@@ -13,6 +13,7 @@ BiByCam is distributed under the [GPL v3](LICENSE), or any later version. It use
 | [OpenCV](https://github.com/opencv/opencv) | Image processing | Apache 2.0 |
 | [Face Landmarker model](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker) (`models/face_landmarker.task`, by Google, unmodified) | Finds the face for the face effects. Runs in OpenCV; the MediaPipe library is not used | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [Hair Segmenter model](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter) (`models/hair_segmenter.tflite`, by Google, unmodified) | Finds the hair for the hair effects. Also runs in OpenCV | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| [Selfie Segmenter model](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Square) (`models/selfie_segmenter.tflite`, by Google, unmodified) | Finds the people, to remove the background. Also runs in OpenCV | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [NumPy](https://github.com/numpy/numpy) | Math | BSD 3-Clause and other permissive licenses |
 | [ModernGL](https://github.com/moderngl/moderngl) and glcontext | Effects on the graphics card | MIT |
 | [Python](https://www.python.org/) | Runs the app in the Windows package | PSF License |

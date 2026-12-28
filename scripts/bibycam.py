@@ -36,7 +36,7 @@ from system import WINDOWS, open_folder, paint_title_bar, set_up_process, show_i
 from theme import C
 
 NAME = "BiByCam"
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 WEBSITE = "https://bielydev.itch.io/bibycam"
 SUPPORT = "https://ko-fi.com/biely"
 

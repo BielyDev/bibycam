@@ -362,5 +362,10 @@
   "Custom crop": "Personalizado",
   "Show or hide the effects. Drag to move the folder": "Mostrar u ocultar los efectos. Arrastra para mover la carpeta",
   "Show or hide the controls. Drag to move the effect": "Mostrar u ocultar los controles. Arrastra para mover el efecto",
-  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "Haz clic en un atajo y pulsa una tecla, como F9, o una combinación, como Alt+G. Esc cancela y Retroceso lo quita."
+  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "Haz clic en un atajo y pulsa una tecla, como F9, o una combinación, como Alt+G. Esc cancela y Retroceso lo quita.",
+  "Remove Background": "Quitar fondo",
+  "Color over the background": "Color sobre el fondo",
+  "Cutout size": "Tamaño del recorte",
+  "Edge softness": "Suavidad del borde",
+  "Finding people is not available: {error}": "La detección de personas no está disponible: {error}"
 }

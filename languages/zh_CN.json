@@ -363,5 +363,10 @@
   "Custom crop": "自定义",
   "Show or hide the effects. Drag to move the folder": "显示或隐藏效果。拖动可移动文件夹",
   "Show or hide the controls. Drag to move the effect": "显示或隐藏控件。拖动可移动效果",
-  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "点击快捷键，然后按下单个按键（如 F9）或组合键（如 Alt+G）。Esc 取消，Backspace 移除。"
+  "Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. Esc cancels and Backspace removes it.": "点击快捷键，然后按下单个按键（如 F9）或组合键（如 Alt+G）。Esc 取消，Backspace 移除。",
+  "Remove Background": "移除背景",
+  "Color over the background": "背景上的颜色",
+  "Cutout size": "抠图大小",
+  "Edge softness": "边缘柔和度",
+  "Finding people is not available: {error}": "人物检测不可用：{error}"
 }
