@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 import border
 import device as devices
+import effect_drag
 import effects
 import hotkeys
 import i18n
@@ -74,6 +75,10 @@ ICONS = {
     "phone": '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
     "folder": '<path d="M3 19V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     "about": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8h.01"/>',
+    "image": '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.6"/>'
+             '<path d="M21 16l-5-5L6 20"/>',
+    "effects": '<path d="M10 4l1.9 5.1L17 11l-5.1 1.9L10 18l-1.9-5.1L3 11l5.1-1.9zM19 3v4M17 5h4M19 17v4M17 19h4"/>',
+    "border": '<rect x="3" y="3" width="18" height="18" rx="4"/><rect x="7.5" y="7.5" width="9" height="9" rx="1.5"/>',
     "remove": '<path d="M6 6l12 12M18 6L6 18"/>',
     "power": '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
 }
@@ -288,16 +293,14 @@ class Preview(Video):
 
     def __init__(self):
         super().__init__(radius=10)
-        self.above = self.corner = None  # widgets at the top and at the bottom right
+        self.above = None  # widget at the top
         self.editor = CropEditor(self)
 
     def arrange(self):
         self.editor.setGeometry(self.rect())
-        for w, across in ((self.above, 0.5), (self.corner, 1.0)):
-            if w:
-                size = w.sizeHint()
-                y = 12 if w is self.above else self.height() - size.height() - 12
-                w.setGeometry(round((self.width() - 24 - size.width()) * across) + 12, y, size.width(), size.height())
+        if self.above:
+            size = self.above.sizeHint()
+            self.above.setGeometry(round((self.width() - size.width()) / 2), 12, size.width(), size.height())
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
@@ -307,9 +310,9 @@ class Preview(Video):
 class KeyButton(QPushButton):
     """Shows the keys of an action. After a click, the next keys pressed become the new ones."""
 
-    def __init__(self, main, action, style="key", empty=""):
-        super().__init__(objectName=style)
-        self.main, self.action, self.empty = main, action, empty or tr("None")
+    def __init__(self, main, action):
+        super().__init__(objectName="key")
+        self.main, self.action = main, action
         self.listening = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAutoDefault(False)
@@ -318,13 +321,10 @@ class KeyButton(QPushButton):
 
     def show_keys(self):
         keys = self.main.cfg["shortcuts"].get(self.action)
-        self.setText(tr("Press the keys...") if self.listening else hotkeys.display(keys) if keys else self.empty)
+        self.setText(tr("Press the keys...") if self.listening else hotkeys.display(keys) if keys else tr("None"))
         self.setProperty("listening", self.listening)
         self.setProperty("empty", not keys)
         self.style().polish(self)
-        self.updateGeometry()
-        if isinstance(self.parentWidget(), Preview):
-            self.parentWidget().arrange()
 
     def _clicked(self):
         if self.listening:
@@ -346,8 +346,7 @@ class KeyButton(QPushButton):
             self.main.apply_shortcuts()
         else:
             error = self.main.set_shortcut(self.action, keys)
-            if isinstance(self.window(), SettingsDialog):
-                self.window().show_key_help(error)
+            self.window().show_key_help(error)
         self.show_keys()
 
     def event(self, e):
@@ -540,38 +539,17 @@ class ColorButton(QAbstractButton):
             p.drawText(QRectF(28, 0, 60, 28), Qt.AlignmentFlag.AlignVCenter, self.color)
 
 
-class Section(QWidget):
-    """Title with an arrow that shows or hides its content."""
+class Section(QFrame):
+    """A group of controls in the right panel, with an optional title."""
 
-    def __init__(self, title, on_toggle, action=None):
-        super().__init__()
-        self.setObjectName("sectionCard")
-        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        margin = 8 if C.cards else 0
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(margin, margin, margin, margin)
-        outer.setSpacing(0)
-        top = QHBoxLayout()
-        self.button = QPushButton(title, objectName="fold")
-        self.button.setCheckable(True)
-        self.button.setIconSize(QSize(16, 16))
-        self.button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.button.clicked.connect(on_toggle)
-        top.addWidget(self.button, 1)
-        if action:
-            top.addWidget(action)
-        outer.addLayout(top)
-        self.body = QWidget(objectName="sectionBody")
-        self.inner = QVBoxLayout(self.body)
-        self.inner.setContentsMargins(4, 8, 4, 6)
-        self.inner.setSpacing(8)
-        outer.addWidget(self.body)
-
-    def set_open(self, is_open):
-        self.button.setChecked(is_open)
-        self.button.setIcon(icon("opened" if is_open else "closed", C.fold_text))
-        self.button.setToolTip(tr("Hide") if is_open else tr("Show"))
-        self.body.setVisible(is_open)
+    def __init__(self, title=""):
+        super().__init__(objectName="sectionCard")
+        margin = 14 if C.cards else 0
+        self.inner = QVBoxLayout(self)
+        self.inner.setContentsMargins(margin, margin, margin, margin)
+        self.inner.setSpacing(10)
+        if title:
+            self.inner.addWidget(label(title, "section"))
 
 
 class UsbDialog(QDialog):
@@ -1023,7 +1001,8 @@ class SettingsDialog(QDialog):
 
     def show_key_help(self, error=""):
         self.l_keys.setObjectName("error" if error else "muted")
-        self.l_keys.setText(error or tr("Click a shortcut and press the keys. Esc cancels and Backspace removes it."))
+        self.l_keys.setText(error or tr("Click a shortcut and press one key, such as F9, or a combination, such as Alt+G. "
+                                         "Esc cancels and Backspace removes it."))
         self.l_keys.style().polish(self.l_keys)
 
     def _picker(self, text, key, options, apply, detail=""):
@@ -1084,7 +1063,7 @@ class MainWindow(QWidget):
         self.setObjectName("root")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setWindowTitle(f"{NAME} {VERSION}")
-        self.resize(1240, 760)
+        self.resize(1320, 780)
         self.setMinimumSize(1000, 540)
 
         base = QVBoxLayout(self)
@@ -1208,7 +1187,7 @@ class MainWindow(QWidget):
 
     def _build_sidebar(self):
         w = QFrame(objectName="sidebar")
-        w.setFixedWidth(236)
+        w.setFixedWidth(200)
         outer = QVBoxLayout(w)
         outer.setContentsMargins(0, 0, 0, 0)
         upper = QVBoxLayout()
@@ -1244,29 +1223,32 @@ class MainWindow(QWidget):
         outer.addLayout(upper, 1)
 
         footer = QFrame(objectName="footer")
-        r = QHBoxLayout(footer)
-        r.setContentsMargins(14, 10, 6, 10)
-        r.setSpacing(6)
+        rows = QVBoxLayout(footer)
+        rows.setContentsMargins(14, 8, 6, 10)
+        rows.setSpacing(0)
+        r = QHBoxLayout()
+        r.setSpacing(8)
         self.dot = QLabel()
         self.dot.setFixedSize(10, 10)
-        texts = QVBoxLayout()
-        texts.setSpacing(0)
         self.l_state = QLabel()
         self.l_state.setStyleSheet("font-weight: 600;")
-        self.l_detail = label("", "muted")
-        texts.addWidget(self.l_state)
-        texts.addWidget(self.l_detail)
         r.addWidget(self.dot)
-        r.addLayout(texts, 1)
-        version = QPushButton(f"v{VERSION}", objectName="version")
+        r.addWidget(self.l_state, 1)
+        self.b_settings = self._icon_button("settings", tr("Settings"),
+                                             lambda: QTimer.singleShot(0, self.open_settings))
+        r.addWidget(self.b_settings)
+        rows.addLayout(r)
+        r = QHBoxLayout()
+        self.l_detail = label("", "muted")
+        self.l_detail.setWordWrap(True)
+        r.addWidget(self.l_detail, 1)
+        r.addStretch()  # keeps the version at the right while there is no detail
+        version = self.b_version = QPushButton(f"v{VERSION}", objectName="version")
         version.setToolTip(tr("Open the web page of {name}").format(name=NAME))
         version.setCursor(Qt.CursorShape.PointingHandCursor)
         version.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(WEBSITE)))
         r.addWidget(version)
-        self.b_version = version
-        self.b_settings = self._icon_button("settings", tr("Settings"),
-                                             lambda: QTimer.singleShot(0, self.open_settings))
-        r.addWidget(self.b_settings)
+        rows.addLayout(r)
         outer.addWidget(footer)
         return w
 
@@ -1387,12 +1369,6 @@ class MainWindow(QWidget):
         options.addWidget(self.b_crop_edit)
         self.crop_bar.hide()
         self.video.above = self.crop_bar
-        self.b_key = self.video.corner = KeyButton(self, "camera", "overlayKey", tr("Shortcut"))
-        self.b_key.setParent(self.video)
-        self.b_key.setIcon(icon("keyboard", "#ffffff"))
-        self.b_key.setIconSize(QSize(18, 18))
-        self.b_key.setToolTip(tr("Keys that turn the camera on or off. Click to choose; Backspace removes them"))
-        self.b_key.setAccessibleName(tr(hotkeys.ACTIONS["camera"]))
 
         strip = QFrame(objectName="strip")
         controls = QVBoxLayout(strip)
@@ -1438,10 +1414,33 @@ class MainWindow(QWidget):
         c.addWidget(strip)
         return w
 
-    def _section(self, title, action=None):
-        """Collapsible section of the right panel; remembers whether it was closed."""
-        s = self.sections[title] = Section(tr(title), lambda: self.toggle_section(title), action)
-        if not C.cards:
+    def _tab(self, name, title, icon_name):
+        """New page of the right panel, with its own scrolling."""
+        b = QPushButton(" " + title, objectName="tab")
+        b.setCheckable(True)
+        b.setIcon(icon(icon_name, C.field_muted, C.selected_text))
+        b.setIconSize(QSize(18, 18))
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(lambda: self.change("panel_tab", name))
+        self.tab_group.addButton(b)
+        self.b_tabs[name] = b
+        self.tab_bar.addWidget(b, 1)
+        page = QScrollArea(objectName="panelPage")
+        page.setWidgetResizable(True)
+        page.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        w = QWidget(objectName="content")
+        page.setWidget(w)
+        self.panel = QVBoxLayout(w)
+        self.panel.setContentsMargins(18, 6, 18, 20)
+        self.panel.setSpacing(14)
+        self.tab_pages[name] = page
+        self.pages.addWidget(page)
+        return page
+
+    def _section(self, name, titled=True):
+        """New group of controls in the page being built."""
+        s = self.sections[name] = Section(tr(name) if titled else "")
+        if self.panel.count() and not C.cards:
             row = QFrame(objectName="divider")
             row.setFixedHeight(1)
             self.panel.addWidget(row)
@@ -1470,18 +1469,27 @@ class MainWindow(QWidget):
         return card
 
     def _build_panel(self):
-        scroll_area = QScrollArea(objectName="panel")
-        scroll_area.setFixedWidth(328)
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        w = QWidget(objectName="content")
-        scroll_area.setWidget(w)
-        self.sections = {}
-        a = self.panel = QVBoxLayout(w)
-        a.setContentsMargins(16, 16, 16, 20)
-        a.setSpacing(12)
-        a.addWidget(self._virtual_card())
+        side = self.side = QFrame(objectName="panel")
+        side.setFixedWidth(self._panel_width())
+        outer = QVBoxLayout(side)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(12)
+        fixed = QVBoxLayout()  # stays in place while the pages scroll
+        fixed.setContentsMargins(18, 16, 18, 0)
+        fixed.setSpacing(12)
+        fixed.addWidget(self._virtual_card())
+        tabs = QFrame(objectName="tabs")
+        self.tab_bar = QHBoxLayout(tabs)
+        self.tab_bar.setContentsMargins(4, 4, 4, 4)
+        self.tab_bar.setSpacing(4)
+        fixed.addWidget(tabs)
+        outer.addLayout(fixed)
+        self.pages = QStackedWidget()
+        outer.addWidget(self.pages, 1)
+        self.tab_group = QButtonGroup(self.page)
+        self.b_tabs, self.tab_pages, self.sections = {}, {}, {}
 
+        self._tab("image", tr("IMAGE").capitalize(), "image")
         v = self._section("VIDEO")
         v.addWidget(QLabel(tr("Quality")))
         self.c_quality = Picker()
@@ -1516,10 +1524,18 @@ class MainWindow(QWidget):
             self.values[name] = label("", "value")
             v.addLayout(self._control_row(QLabel(text), self.values[name], s))
 
-        self.b_effect = self._icon_button("add", tr("Add effect"), color=C.card_muted)
+        self.panel.addStretch()
+
+        page = self._tab("effects", tr("EFFECTS").capitalize(), "effects")
+        self.drag = effect_drag.EffectDrag(self, page)
+        self.b_effect = QPushButton(" " + tr("Add effect"), objectName="add")
+        self.b_effect.setIcon(icon("add", C.option_text))
+        self.b_effect.setIconSize(QSize(18, 18))
+        self.b_effect.setCursor(Qt.CursorShape.PointingHandCursor)
         self.b_effect.clicked.connect(lambda: self.effects_menu().popup(
             self.b_effect.mapToGlobal(self.b_effect.rect().bottomLeft())))
-        v = self._section("EFFECTS", self.b_effect)
+        v = self._section("EFFECTS", titled=False)
+        v.addWidget(self.b_effect)
         self.l_effects = label("", "muted")
         self.l_effects.setWordWrap(True)
         v.addWidget(self.l_effects)
@@ -1528,7 +1544,10 @@ class MainWindow(QWidget):
         v.addLayout(self.effects_list)
         self.cards, self.folder_cards, self._effects_shape = [], {}, None
 
-        v = self._section("BORDER")
+        self.panel.addStretch()
+
+        self._tab("border", tr("BORDER").capitalize(), "border")
+        v = self._section("BORDER", titled=False)
         v.setSpacing(14)
         self.c_border = Picker()
         self.c_border.setAccessibleName(tr("Border type"))
@@ -1584,8 +1603,17 @@ class MainWindow(QWidget):
                                  "Chroma Key filter."), "muted")
         self.l_border.setWordWrap(True)
         v.addWidget(self.l_border)
-        a.addStretch()
-        return scroll_area
+        self.panel.addStretch()
+        return side
+
+    def _panel_width(self):
+        """The right panel takes more room in a larger window."""
+        return min(max(round(self.width() * 0.31), 340), 440)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if self.page:
+            self.side.setFixedWidth(self._panel_width())
 
     def _control_row(self, name, value, bar):
         """Name and value on top, slider below."""
@@ -1600,6 +1628,7 @@ class MainWindow(QWidget):
         return block
 
     def toggle_section(self, name):
+        """Open or close the card of an effect or folder."""
         closed = self.cfg["collapsed"]
         self.change("collapsed", [n for n in closed if n != name] if name in closed
                    else [*closed, name])
@@ -1631,8 +1660,8 @@ class MainWindow(QWidget):
         if c["crop"] != "custom" and self.video.editor.isVisible():
             self.edit_crop(False)
         self.show_crop()
-        for name, section in self.sections.items():
-            section.set_open(name not in c["collapsed"])
+        self.b_tabs[c["panel_tab"]].setChecked(True)
+        self.pages.setCurrentWidget(self.tab_pages[c["panel_tab"]])
         has_torch = bool(cam and cam.torch)
         self.b_torch.setEnabled(has_torch)
         self.b_torch.setChecked(has_torch and c["torch"])
@@ -1928,6 +1957,7 @@ class MainWindow(QWidget):
         shape = [(e["file"], effects.folder_of(e), s and s.name, s and s.controls) for e, s in zip(items, shaders)]
         if shape != self._effects_shape:
             self._effects_shape = shape
+            self.drag.cancel()
             while self.effects_list.count():
                 card = self.effects_list.takeAt(0).widget()
                 card.hide()
@@ -1940,6 +1970,8 @@ class MainWindow(QWidget):
                     card = self.folder_cards[folder][0]
                 if self.effects_list.indexOf(card) < 0:
                     self.effects_list.addWidget(card)
+            for what, (card, handle, *_) in [*enumerate(self.cards), *self.folder_cards.items()]:
+                self.drag.watch(card, handle, what)
         for name, (_, fold, body, switch) in self.folder_cards.items():
             inside = [e for e in items if effects.folder_of(e) == name]
             is_open = "folder:" + name not in self.cfg["collapsed"]
@@ -1972,7 +2004,7 @@ class MainWindow(QWidget):
         fold = QPushButton(name, objectName="effectFold")
         fold.setIconSize(QSize(16, 16))
         fold.setMinimumWidth(40)
-        fold.setToolTip(tr("Show or hide the effects"))
+        fold.setToolTip(tr("Show or hide the effects. Drag to move the folder"))
         fold.setCursor(Qt.CursorShape.PointingHandCursor)
         fold.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         fold.clicked.connect(lambda: self.toggle_section("folder:" + name))
@@ -2003,7 +2035,7 @@ class MainWindow(QWidget):
         name = QPushButton(tr(shader.name) if shader else effect["file"], objectName="effectFold")
         name.setIconSize(QSize(16, 16))
         name.setMinimumWidth(40)
-        name.setToolTip(tr("Show or hide the controls"))
+        name.setToolTip(tr("Show or hide the controls. Drag to move the effect"))
         name.setCursor(Qt.CursorShape.PointingHandCursor)
         name.setFocusPolicy(Qt.FocusPolicy.TabFocus)
         name.clicked.connect(lambda: self.toggle_section("effect:" + effect["file"]))
@@ -2203,7 +2235,6 @@ class MainWindow(QWidget):
         else:
             self.change("shortcuts", {**others, **({action: keys} if keys else {})})
             self.apply_shortcuts()
-        self.b_key.show_keys()
         return error
 
     def run_shortcut(self, action):

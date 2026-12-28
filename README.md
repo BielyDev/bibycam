@@ -21,7 +21,7 @@ Use an Android phone's camera as a webcam on Windows and Linux, over USB or Wi-F
 - Profiles: two built in (Live and Natural) plus your own, with camera, quality, fps, rotation, zoom, image, border and effects, saved automatically
 - Photos and videos with the effects included, saved in the BiByCam folders inside Pictures and Videos (the videos have no sound)
 - Themes (Apricot, Dark, Light and BiByTuber) and languages (English, Português, Español, Français, Deutsch, Italiano, Русский, 日本語, 한국어 and 简体中文)
-- Collapsible sections, and the last state is saved automatically
+- Image, effects and border in separate tabs, and the last state is saved automatically
 
 ## Requirements
 
@@ -103,13 +103,13 @@ The buttons over the camera image choose the crop: **Whole**, **1:1**, **9:16** 
 
 ## Keyboard shortcuts
 
-The button at the bottom right of the image chooses the keys that turn the camera on or off. The others are in **Settings** > **Shortcuts**: virtual camera, photo, recording, mirror, next crop and next profile. No shortcut comes turned on. They can be F1 to F24, or Ctrl or Alt with another key.
+Choose them in **Settings** > **Shortcuts**: turn the camera on or off, virtual camera, photo, recording, mirror, next crop and next profile. No shortcut comes turned on. They can be F1 to F24 alone, or a combination with Ctrl or Alt, such as Alt+G. On Windows either Alt key works, except where the right one writes a character.
 
 On Windows they work with any program in front, and while BiByCam is open no other program receives those keys. On Linux they only work while the BiByCam window is in front.
 
 ## Folders of effects
 
-In **EFFECTS**, **+** > **New folder** groups effects of the list. A folder can be closed, moved, renamed and turned on or off as a whole. The three-dot menu of each effect moves it to another folder. Effects are drawn from top to bottom, so moving one to a folder may change the result.
+In **EFFECTS**, **+** > **New folder** groups effects of the list. A folder can be closed, moved, renamed and turned on or off as a whole. Drag an effect by its name to change its order, or to put it in a folder or take it out; folders can be dragged too. The three-dot menu does the same. Effects are drawn from top to bottom, so moving one to a folder may change the result.
 
 ## Privacy mask
 
@@ -192,6 +192,7 @@ In `scripts/`:
 - `effects.py`: reads and runs the shaders
 - `face.py`: finds the face for the face effects, with the model in `models/`
 - `hair.py`: finds the hair for the hair effects
+- `effect_drag.py`: dragging the effects of the panel
 - `hotkeys.py`: the keyboard shortcuts
 - `border.py`: image shape and frame
 - `obs_webcam.py`: sends images to the OBS Virtual Camera, on Windows

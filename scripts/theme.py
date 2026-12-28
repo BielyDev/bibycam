@@ -138,11 +138,10 @@ QToolTip {{ background: {C.menu}; color: {C.menu_text}; border: 1px solid {C.men
 
 QDialog {{ background: {C.dialog}; }}
 #sectionCard {{ background: {C.card}; border: none; border-radius: {C.radius + 2}px; }}
-#sectionBody {{ background: transparent; }}
 #strip {{ background: {C.card}; border-radius: {C.radius + 2}px; }}
 QDialog QLabel, #sectionCard QLabel, #strip QLabel, #virtual QLabel {{ color: {C.card_text}; }}
 QDialog #title, #virtual #title {{ color: {C.card_strong}; }}
-QDialog #section, QDialog #muted, #sectionCard #muted, #sectionCard #value, #strip #value,
+QDialog #section, #sectionCard #section, QDialog #muted, #sectionCard #muted, #sectionCard #value, #strip #value,
 #virtual #muted {{ color: {C.card_muted}; }}
 QDialog #sidebar #section {{ color: {C.muted}; }}
 QDialog #error, #sectionCard #error {{ color: {C.error}; }}
@@ -157,7 +156,7 @@ QDialog #error, #sectionCard #error {{ color: {C.error}; }}
             color: {C.field_muted}; }}
 #segment:hover {{ color: {C.field_text}; }}
 #segment:checked {{ background: {C.selected}; color: {C.selected_text}; font-weight: {C.bold}; }}
-#item:focus, #segment:focus, #round:focus, #iconButton:focus, #primary:focus, #fold:focus,
+#item:focus, #segment:focus, #round:focus, #iconButton:focus, #primary:focus,
 #effectFold:focus, #version:focus {{ border: 2px solid {C.focus}; }}
 #round {{ background: {C.round}; border: none; border-radius: 24px; }}
 #round:hover {{ background: {C.round_hover}; }}
@@ -176,11 +175,7 @@ QDialog #error, #sectionCard #error {{ color: {C.error}; }}
 #overlayOption:checked {{ background: {C.selected}; color: {C.selected_text}; font-weight: 600; }}
 #overlayAction {{ color: #ffffff; font-weight: 600; text-decoration: underline; }}
 #overlayAction:hover {{ background: rgba(255, 255, 255, 40); }}
-#overlayKey {{ background: rgba(0, 0, 0, 165); color: #ffffff; border: 1px solid rgba(255, 255, 255, 70);
-    border-radius: 10px; padding: 7px 11px; font-size: 13px; font-weight: 600; }}
-#overlayKey:hover {{ background: rgba(0, 0, 0, 215); border-color: #ffffff; }}
-#overlayOption:focus, #overlayAction:focus, #overlayKey:focus, #overlayKey[listening="true"] {{
-    border: 2px solid {C.focus}; padding: 3px 9px; }}
+#overlayOption:focus, #overlayAction:focus {{ border: 2px solid {C.focus}; padding: 3px 9px; }}
 #key {{ background: {C.field}; color: {C.field_text}; border: 1px solid {C.field_border};
     border-radius: {C.radius}px; padding: 7px 12px; font-weight: {C.bold}; }}
 #key:hover {{ border-color: {C.focus}; }}
@@ -219,13 +214,20 @@ QDialog #secondary {{ color: {C.card_text}; }}
          border-radius: {C.radius + 2}px; }}
 #folder {{ background: transparent; border: {max(C.outline - 1, 1)}px dashed {C.track};
            border-radius: {C.radius + 2}px; }}
+#folder[target="true"] {{ border: 2px solid {C.focus}; }}
+#dropLine {{ background: {C.focus}; border: none; border-radius: 1px; }}
 #virtual {{ background: {C.card if C.cards else C.inner}; border: {line} {C.virtual_border};
             border-radius: 10px; }}
 #virtual[active="true"] {{ border-color: {C.virtual_on}; }}
-#fold {{ text-align: {"center" if C.cards else "left"}; background: {C.fold}; border: none;
-         border-radius: {C.radius}px; padding: {"8px" if C.cards else "6px 4px"};
-         font-size: 12px; font-weight: {max(C.bold, 700)}; color: {C.fold_text}; }}
-#fold:hover {{ color: {C.fold_hover}; }}
+#tabs {{ background: {C.field}; border-radius: {C.radius + 4}px; }}
+#tab {{ background: transparent; color: {C.field_muted}; border: none; border-radius: {C.radius}px; padding: 8px 4px; }}
+#tab:hover {{ color: {C.field_text}; }}
+#tab:checked {{ background: {C.selected}; color: {C.selected_text}; font-weight: {C.bold}; }}
+#tab:focus {{ border: 2px solid {C.focus}; padding: 6px 2px; }}
+#add {{ background: {C.option}; color: {C.option_text}; border: none; border-radius: {C.radius}px;
+        padding: 9px 14px; font-weight: {C.bold}; }}
+#add:hover {{ background: {C.option_hover}; }}
+#add:focus {{ border: 2px solid {C.focus}; padding: 7px 12px; }}
 #effectFold {{ text-align: left; background: transparent; border: none; border-radius: {C.radius}px;
                padding: 4px 0; font-weight: {C.bold}; color: {C.card_text}; }}
 #effectFold:hover {{ color: {C.card_strong}; }}

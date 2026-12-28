@@ -50,10 +50,26 @@ def _code(key):
     return _CODES.get(key)
 
 
+def _down(code):
+    return ctypes.windll.user32.GetKeyState(code) < 0
+
+
+def _alt_gr_types(code):
+    """Whether the right Alt writes a character with this key, such as the / of AltGr+Q in some keyboards."""
+    user32 = ctypes.windll.user32
+    user32.GetKeyboardLayout.restype = ctypes.c_void_p
+    layout = ctypes.c_void_p(user32.GetKeyboardLayout(0))
+    state, text = (ctypes.c_ubyte * 256)(), ctypes.create_unicode_buffer(8)
+    for held in (0x11, 0x12, 0xA2, 0xA5):  # Ctrl, Alt, left Ctrl and right Alt
+        state[held] = 0x80
+    scan = user32.MapVirtualKeyExW(code, 0, layout)
+    return user32.ToUnicodeEx(code, scan, state, text, 8, 4, layout) != 0  # 4: leaves the keyboard as it is
+
+
 def valid(text):
     """Whether the keys can be reserved without getting in the way of typing, copying and pasting."""
     key, modifiers = _split(text)
-    if _code(key) is None or "Num+" in text or modifiers & ~(CTRL | ALT | SHIFT):
+    if _code(key) is None or "Num+" in text or modifiers & (_Modifier.MetaModifier | _Modifier.KeypadModifier):
         return False
     if key in _ALONE or _Key.Key_F1.value <= key.value <= _Key.Key_F24.value:
         return not (key == _Key.Key_F4 and modifiers & ALT)  # closes windows
@@ -71,6 +87,10 @@ def from_event(event):
     if WINDOWS and (0x30 <= native <= 0x39 or 0x41 <= native <= 0x5A):
         key = Qt.Key(native)  # Shift+1 is still the 1 key
     modifiers = event.modifiers() & (CTRL | ALT | SHIFT | _Modifier.MetaModifier | _Modifier.KeypadModifier)
+    if WINDOWS and modifiers & CTRL and modifiers & ALT and _down(0xA5) and not _down(0xA3):
+        # many keyboards send the right Alt as Ctrl+Alt
+        if (code := _code(key)) is not None and not _alt_gr_types(code):
+            modifiers ^= CTRL
     return QKeySequence(event.keyCombination().fromCombined(key.value | modifiers.value)).toString(
         QKeySequence.SequenceFormat.PortableText)
 
@@ -134,14 +154,20 @@ class Shortcuts(QObject):
         # Windows sends the keys to the thread that reserved them
         user32, message = ctypes.windll.user32, wintypes.MSG()
         user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 0)  # creates the queue release() writes to
-        actions = {}
+        actions, right_alt = {}, []
         for n, (action, text) in enumerate(keys.items(), 1):
             key, modifiers = _split(text)
             flags = _NO_REPEAT | bool(modifiers & ALT) | bool(modifiers & CTRL) << 1 | bool(modifiers & SHIFT) << 2
             if user32.RegisterHotKey(None, n, flags, _code(key)):
                 actions[n] = action
+                if modifiers & ALT and not modifiers & CTRL and not _alt_gr_types(_code(key)):
+                    right_alt.append((action, flags | 2, _code(key)))
             else:
                 self.failed.add(action)
+        # the same keys with the right Alt; after the others, which may use Ctrl+Alt on purpose
+        for n, (action, flags, code) in enumerate(right_alt, len(keys) + 1):
+            if user32.RegisterHotKey(None, n, flags, code):
+                actions[n] = action
         ready.set()
         while user32.GetMessageW(ctypes.byref(message), None, 0, 0) > 0:
             if message.message == _WM_HOTKEY and message.wParam in actions:

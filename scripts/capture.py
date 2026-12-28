@@ -59,7 +59,7 @@ DEFAULTS = dict(
     camera="0", quality="1080p 16:9", fps="30", zoom=0, rotation="0", mirror=True, torch=False,
     profile="Live", effects=[], webcam=True, connection="usb", wifi="", wifi_mbps=20,
     crop="none", crop_area=[0.0, 0.0, 1.0, 1.0],  # left, top, width and height, as parts of the image
-    shortcuts={}, start_camera=True, on_top=False, collapsed=[], language="en", theme=theme.DEFAULT_THEME,
+    shortcuts={}, start_camera=True, on_top=False, collapsed=[], panel_tab="image", language="en", theme=theme.DEFAULT_THEME,
     **border.DEFAULTS, **LIVE_LOOK,
 )
 # what a saved profile keeps; flashlight, webcam and connection are left out on purpose
@@ -131,6 +131,8 @@ def validate(saved):
         cfg["theme"] = DEFAULTS["theme"]
     if cfg["wifi_mbps"] not in WIFI_MBPS:
         cfg["wifi_mbps"] = 20
+    if cfg["panel_tab"] not in ("image", "effects", "border"):
+        cfg["panel_tab"] = "image"
     cfg["collapsed"] = [x for x in cfg["collapsed"] if isinstance(x, str)]
     for name, (_, minimum, maximum) in ADJUSTMENTS.items():
         cfg[name] = min(max(cfg[name], minimum), maximum)

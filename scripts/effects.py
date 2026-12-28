@@ -297,6 +297,17 @@ def move(items, i, step, whole_folder=False):
     return [e for block in blocks for _, e in block]
 
 
+def place(items, indexes, at, name=None):
+    """Move effects to a position of the list. The name is their new folder: "" for none, None to keep it."""
+    chosen = [items[i] for i in indexes]
+    if name is not None:
+        chosen = [{**{k: v for k, v in e.items() if k != "folder"}, **({"folder": name} if name else {})}
+                  for e in chosen]
+    before, after = ([e for i, e in enumerate(items) if i not in indexes and (i < at) == first]
+                     for first in (True, False))
+    return arrange(before + chosen + after)
+
+
 def validate(items):
     """Keep only well-formed effects, from the settings or a profile."""
     valid = []
