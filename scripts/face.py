@@ -27,6 +27,7 @@ EYES = ((33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161,
         (263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466))
 BROWS = ((70, 63, 105, 66, 107, 55, 65, 52, 53, 46),
          (300, 293, 334, 296, 336, 285, 295, 282, 283, 276))
+IRISES = (range(468, 473), range(473, 478))  # the center first, then four points of the edge
 
 
 def draw_mask(points, size):
@@ -169,11 +170,14 @@ class FaceTracker:
         across = eyes[1] - eyes[0]
         mouth = p[list(LIPS)].mean(0)
         face = p[list(OVAL)].mean(0)
+        irises = [p[list(iris)] for iris in IRISES]
         numbers = {
             "iFacePresence": (self._presence,),
             "iFaceWidth": (np.linalg.norm(p[454] - p[234]),),
             "iFaceCenter": (*face, np.arctan2(across[1], across[0])),
             "iEyes": (*eyes[0], *eyes[1]),
+            "iIrises": (*irises[0][0], *irises[1][0]),
+            "iIrisSize": (np.mean([np.linalg.norm(iris[1:] - iris[0], axis=1).mean() for iris in irises]),),
             "iMouth": (*mouth, np.linalg.norm(p[291] - p[61]), np.linalg.norm(p[13] - p[14])),
         }
         values = {k: tuple(map(float, v)) if len(v) > 1 else float(v[0]) for k, v in numbers.items()}

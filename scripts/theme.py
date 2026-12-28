@@ -144,6 +144,7 @@ QDialog QLabel, #sectionCard QLabel, #strip QLabel, #virtual QLabel {{ color: {C
 QDialog #title, #virtual #title {{ color: {C.card_strong}; }}
 QDialog #section, QDialog #muted, #sectionCard #muted, #sectionCard #value, #strip #value,
 #virtual #muted {{ color: {C.card_muted}; }}
+QDialog #sidebar #section {{ color: {C.muted}; }}
 QDialog #error, #sectionCard #error {{ color: {C.error}; }}
 #videoTitle {{ font-size: 16px; font-weight: {C.bold}; color: {C.video_text}; }}
 #videoMuted {{ font-size: 12px; color: {C.video_muted}; }}
@@ -168,6 +169,24 @@ QDialog #error, #sectionCard #error {{ color: {C.error}; }}
 #capture {{ background: rgba(0, 0, 0, 150); border: 2px solid rgba(255, 255, 255, 190); border-radius: 24px; }}
 #capture:hover {{ background: rgba(0, 0, 0, 215); border-color: #ffffff; }}
 #capture:focus {{ border-color: {C.focus}; }}
+#overlay {{ background: rgba(0, 0, 0, 165); border: none; border-radius: 10px; }}
+#overlayOption, #overlayAction {{ background: transparent; color: #e6e6e6; border: none; border-radius: 7px;
+    padding: 5px 11px; font-size: 13px; }}
+#overlayOption:hover {{ background: rgba(255, 255, 255, 40); }}
+#overlayOption:checked {{ background: {C.selected}; color: {C.selected_text}; font-weight: 600; }}
+#overlayAction {{ color: #ffffff; font-weight: 600; text-decoration: underline; }}
+#overlayAction:hover {{ background: rgba(255, 255, 255, 40); }}
+#overlayKey {{ background: rgba(0, 0, 0, 165); color: #ffffff; border: 1px solid rgba(255, 255, 255, 70);
+    border-radius: 10px; padding: 7px 11px; font-size: 13px; font-weight: 600; }}
+#overlayKey:hover {{ background: rgba(0, 0, 0, 215); border-color: #ffffff; }}
+#overlayOption:focus, #overlayAction:focus, #overlayKey:focus, #overlayKey[listening="true"] {{
+    border: 2px solid {C.focus}; padding: 3px 9px; }}
+#key {{ background: {C.field}; color: {C.field_text}; border: 1px solid {C.field_border};
+    border-radius: {C.radius}px; padding: 7px 12px; font-weight: {C.bold}; }}
+#key:hover {{ border-color: {C.focus}; }}
+#key[empty="true"] {{ color: {C.field_muted}; font-weight: {C.weight}; }}
+#key:focus, #key[listening="true"] {{ border: 2px solid {C.focus}; padding: 6px 11px; }}
+#cardDivider {{ background: {C.track if C.cards else C.divider}; border: none; }}
 #recording {{ background: rgba(0, 0, 0, 170); color: #ff8286; border-radius: 12px; padding: 4px 12px;
               font-weight: 600; }}
 #message {{ background: rgba(0, 0, 0, 200); color: #ffffff; border: none; border-radius: 14px;

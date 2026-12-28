@@ -34,7 +34,7 @@ CATEGORIES = ("Enhance", "Colors", "Light and Lens", "Face", "Retro", "Fun", "Fu
 OTHER = "Other"
 # what a shader receives when there is no face
 NO_FACE = {"iFacePresence": 0.0, "iFaceWidth": 0.0, "iFaceCenter": (0.0,) * 3, "iEyes": (0.0,) * 4,
-           "iMouth": (0.0,) * 4}
+           "iIrises": (0.0,) * 4, "iIrisSize": 0.0, "iMouth": (0.0,) * 4}
 
 VERTEX_SHADER = """#version 330
 out vec2 uv;
@@ -71,6 +71,8 @@ uniform float iFacePresence;  // 0 without a face, 1 with one, in between while 
 uniform float iFaceWidth;  // in pixels
 uniform vec3 iFaceCenter;  // x, y, tilt in radians
 uniform vec4 iEyes;  // x, y of the eye on the left of the image, x, y of the other
+uniform vec4 iIrises;  // x, y of each iris, in the same order
+uniform float iIrisSize;  // its radius, in pixels
 uniform vec4 iMouth;  // x, y, width, opening
 uniform vec3 iResolution;
 uniform float iTime;

@@ -16,29 +16,31 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QColorDialog, QComboBox, QDialog, QFileDialog, QFrame,
     QHBoxLayout, QLabel, QLineEdit, QListView, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSlider,
-    QToolButton, QVBoxLayout, QWidget)
+    QStackedWidget, QToolButton, QVBoxLayout, QWidget)
 
 import border
 import device as devices
 import effects
+import hotkeys
 import i18n
 import paths
 import theme
 from capture import (
-    ADJUSTMENTS, CONFIG, LIVE_LOOK, PROFILE_KEYS, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
-    Webcam, load_config, load_profiles, output_size, set_up_wifi, wifi_address, write_json)
+    ADJUSTMENTS, CONFIG, CROPS, DEFAULTS, LIVE_LOOK, MIN_CROP, PROFILE_KEYS, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
+    Webcam, crop_box, load_config, load_profiles, output_size, set_up_wifi, turn_area, valid_area, wifi_address,
+    write_json)
 from i18n import tr
 from recorder import Recorder, save_photo
 from system import WINDOWS, open_folder, paint_title_bar, set_up_process, show_in_folder
 from theme import C
 
 NAME = "BiByCam"
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 WEBSITE = "https://bielydev.itch.io/bibycam"
 SUPPORT = "https://ko-fi.com/biely"
 
 # built-in profiles: the original keeps the current camera, quality, fps and mirroring
-NEUTRAL = dict(rotation="0", zoom=0, effects=[], **border.DEFAULTS)
+NEUTRAL = dict(rotation="0", zoom=0, effects=[], crop="none", crop_area=DEFAULTS["crop_area"], **border.DEFAULTS)
 BUILTIN = {
     "Live": {**NEUTRAL, **LIVE_LOOK},
     "Natural": {**NEUTRAL, **dict.fromkeys(ADJUSTMENTS, 0.0)},
@@ -67,6 +69,11 @@ ICONS = {
              'a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.6"/>',
     "record": '<circle cx="12" cy="12" r="7" fill="currentColor"/>',
     "stop": '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/>',
+    "keyboard": '<rect x="2" y="6" width="20" height="12" rx="2"/>'
+                '<path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>',
+    "phone": '<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/>',
+    "folder": '<path d="M3 19V6a2 2 0 0 1 2-2h4l2 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    "about": '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.8h.01"/>',
     "remove": '<path d="M6 6l12 12M18 6L6 18"/>',
     "power": '<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.8 0"/>',
 }
@@ -134,6 +141,7 @@ class Video(QWidget):
     def __init__(self, radius=0, parent=None):
         super().__init__(parent)
         self.radius, self.frame, self.flash = radius, None, 0.0
+        self.margin = 0  # free space above and below the image
 
     def display(self, frame):
         self.frame = frame
@@ -161,7 +169,7 @@ class Video(QWidget):
     def _paint_frame(self, p):
         img, dpr = self.frame, self.devicePixelRatioF()
         h, w = img.shape[:2]
-        lw, lh = self.width() * dpr, self.height() * dpr
+        lw, lh = self.width() * dpr, max(self.height() - 2 * self.margin, 40) * dpr
         scale = min(lw / w, lh / h)
         nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
         if (nw, nh) != (w, h):
@@ -169,7 +177,202 @@ class Video(QWidget):
                              interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR)
         qimg = QImage(img.data, nw, nh, nw * 3, QImage.Format.Format_BGR888)
         qimg.setDevicePixelRatio(dpr)
-        p.drawImage(QPointF((lw - nw) / 2 / dpr, (lh - nh) / 2 / dpr), qimg)
+        p.drawImage(QPointF((lw - nw) / 2 / dpr, (lh - nh) / 2 / dpr + self.margin), qimg)
+
+    def image_rect(self):
+        """Where the image is drawn, in the same units as the mouse."""
+        if self.frame is None:
+            return QRectF()
+        h, w = self.frame.shape[:2]
+        space = max(self.height() - 2 * self.margin, 40)
+        scale = min(self.width() / w, space / h)
+        return QRectF((self.width() - w * scale) / 2, (space - h * scale) / 2 + self.margin, w * scale, h * scale)
+
+
+class CropEditor(QWidget):
+    """Rectangle over the image to choose the crop: drag the sides and corners, or the middle to move it."""
+
+    chosen = Signal(list)  # when the mouse is released
+    REACH = 14  # how close to a side the mouse has to be
+
+    def __init__(self, video):
+        super().__init__(video)
+        self.video = video
+        self.area = [0.0, 0.0, 1.0, 1.0]
+        self.grip = None  # (sides being dragged, where it started, the area then)
+        self.setMouseTracking(True)
+        self.setAccessibleName(tr("Crop"))
+        self.hide()
+
+    def box(self):
+        r, (x, y, w, h) = self.video.image_rect(), self.area
+        return QRectF(r.x() + x * r.width(), r.y() + y * r.height(), w * r.width(), h * r.height())
+
+    def _sides(self, p):
+        """(-1, 0 or 1 across, the same down), (0, 0) in the middle, or None outside."""
+        b, reach = self.box(), self.REACH
+        if not b.adjusted(-reach, -reach, reach, reach).contains(p):
+            return None
+
+        def side(value, low, high):
+            near = min(reach, (high - low) / 3) if low <= value <= high else reach
+            return -1 if value - low <= near else 1 if high - value <= near else 0
+        return side(p.x(), b.left(), b.right()), side(p.y(), b.top(), b.bottom())
+
+    def _show_cursor(self, sides):
+        shape = Qt.CursorShape
+        self.setCursor(shape.ArrowCursor if sides is None else shape.SizeAllCursor if sides == (0, 0) else
+                       shape.SizeHorCursor if not sides[1] else shape.SizeVerCursor if not sides[0] else
+                       shape.SizeFDiagCursor if sides[0] == sides[1] else shape.SizeBDiagCursor)
+
+    def mousePressEvent(self, e):
+        sides = self._sides(e.position())
+        if e.button() == Qt.MouseButton.LeftButton and sides is not None:
+            self.grip = sides, e.position(), list(self.area)
+
+    def mouseMoveEvent(self, e):
+        if not self.grip:
+            self._show_cursor(self._sides(e.position()))
+            return
+        r = self.video.image_rect()
+        if r.isEmpty():
+            return
+        sides, start, area = self.grip
+        moved = e.position() - start
+        for i, (side, change) in enumerate(zip(sides, (moved.x() / r.width(), moved.y() / r.height()))):
+            low, high = area[i], area[i] + area[i + 2]
+            if sides == (0, 0):
+                low = min(max(low + change, 0.0), 1 - area[i + 2])
+                high = low + area[i + 2]
+            elif side < 0:
+                low = min(max(low + change, 0.0), high - MIN_CROP)
+            elif side > 0:
+                high = max(min(high + change, 1.0), low + MIN_CROP)
+            self.area[i], self.area[i + 2] = low, high - low
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self.grip and e.button() == Qt.MouseButton.LeftButton:
+            self.grip = None
+            self.chosen.emit(valid_area(self.area))
+
+    def paintEvent(self, _e):
+        r, b = self.video.image_rect(), self.box()
+        if r.isEmpty():
+            return
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            outside = QPainterPath()
+            outside.setFillRule(Qt.FillRule.OddEvenFill)
+            outside.addRect(r)
+            outside.addRect(b)
+            p.fillPath(outside, QColor(0, 0, 0, 150))
+            p.setPen(QPen(QColor(255, 255, 255, 70), 1))
+            for n in (1, 2):
+                x, y = b.x() + b.width() * n / 3, b.y() + b.height() * n / 3
+                p.drawLine(QPointF(x, b.top()), QPointF(x, b.bottom()))
+                p.drawLine(QPointF(b.left(), y), QPointF(b.right(), y))
+            p.setPen(QPen(QColor(C.fill), 2))
+            p.drawRect(b)
+            p.setPen(QPen(QColor("#000000"), 1))
+            p.setBrush(QColor("#ffffff"))
+            middle = b.center()
+            for x in (b.left(), middle.x(), b.right()):
+                for y in (b.top(), middle.y(), b.bottom()):
+                    if (x, y) != (middle.x(), middle.y()):
+                        p.drawEllipse(QPointF(x, y), 5.5, 5.5)
+
+
+class Preview(Video):
+    """The image in the main window, with controls over it: neither the webcam nor the files show them."""
+
+    def __init__(self):
+        super().__init__(radius=10)
+        self.above = self.corner = None  # widgets at the top and at the bottom right
+        self.editor = CropEditor(self)
+
+    def arrange(self):
+        self.editor.setGeometry(self.rect())
+        for w, across in ((self.above, 0.5), (self.corner, 1.0)):
+            if w:
+                size = w.sizeHint()
+                y = 12 if w is self.above else self.height() - size.height() - 12
+                w.setGeometry(round((self.width() - 24 - size.width()) * across) + 12, y, size.width(), size.height())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.arrange()
+
+
+class KeyButton(QPushButton):
+    """Shows the keys of an action. After a click, the next keys pressed become the new ones."""
+
+    def __init__(self, main, action, style="key", empty=""):
+        super().__init__(objectName=style)
+        self.main, self.action, self.empty = main, action, empty or tr("None")
+        self.listening = False
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAutoDefault(False)
+        self.clicked.connect(self._clicked)
+        self.show_keys()
+
+    def show_keys(self):
+        keys = self.main.cfg["shortcuts"].get(self.action)
+        self.setText(tr("Press the keys...") if self.listening else hotkeys.display(keys) if keys else self.empty)
+        self.setProperty("listening", self.listening)
+        self.setProperty("empty", not keys)
+        self.style().polish(self)
+        self.updateGeometry()
+        if isinstance(self.parentWidget(), Preview):
+            self.parentWidget().arrange()
+
+    def _clicked(self):
+        if self.listening:
+            self.stop()
+            return
+        self.listening = True
+        self.main.shortcuts.release()  # or the current keys would run their action
+        self.setFocus()
+        self.grabKeyboard()
+        self.show_keys()
+
+    def stop(self, keys=None):
+        """Stop listening. "" removes the keys and None keeps the ones there were."""
+        if not self.listening:
+            return
+        self.listening = False
+        self.releaseKeyboard()
+        if keys is None:
+            self.main.apply_shortcuts()
+        else:
+            error = self.main.set_shortcut(self.action, keys)
+            if isinstance(self.window(), SettingsDialog):
+                self.window().show_key_help(error)
+        self.show_keys()
+
+    def event(self, e):
+        if self.listening and e.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress):
+            e.accept()
+            if e.type() == QEvent.Type.KeyPress and not e.isAutoRepeat():
+                self._pressed(e)
+            return True
+        return super().event(e)
+
+    def _pressed(self, e):
+        if e.modifiers() == Qt.KeyboardModifier.NoModifier and e.key() == Qt.Key.Key_Escape:
+            self.stop()
+        elif e.modifiers() == Qt.KeyboardModifier.NoModifier and e.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete):
+            self.stop("")
+        elif keys := hotkeys.from_event(e):
+            self.stop(keys)
+
+    def focusOutEvent(self, e):
+        self.stop()
+        super().focusOutEvent(e)
+
+    def hideEvent(self, e):
+        self.stop()
+        super().hideEvent(e)
 
 
 class Center(QFrame):
@@ -664,65 +867,87 @@ class EffectEditor(QDialog):
 
 
 class SettingsDialog(QDialog):
-    """App settings. Every change applies and is saved right away."""
+    """App settings, in pages. Every change applies and is saved right away."""
 
     REOPEN = 2  # the theme or language changed: show it again with the new look
 
-    def __init__(self, main):
+    def __init__(self, main, page=0):
         super().__init__(main)
         self.main = main
         self.setWindowTitle(tr("Settings"))
-        self.setFixedWidth(540)
-        page = QVBoxLayout(self)
-        page.setContentsMargins(0, 0, 0, 0)
-        scroll_area = QScrollArea(objectName="settings")
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        content = QWidget(objectName="content")
-        scroll_area.setWidget(content)
-        page.addWidget(scroll_area)
-        self.d = QVBoxLayout(content)
-        self.d.setContentsMargins(24, 22, 24, 18)
-        self.d.setSpacing(12)
-        self.d.addWidget(label(tr("Settings"), "title"))
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        side = QFrame(objectName="sidebar")
+        side.setFixedWidth(210)
+        self.nav = QVBoxLayout(side)
+        self.nav.setContentsMargins(10, 18, 10, 14)
+        self.nav.setSpacing(3)
+        self.nav.addWidget(label(tr("Settings").upper(), "section"))
+        self.nav.addSpacing(6)
+        outer.addWidget(side)
+        self.pages, self.b_pages = QStackedWidget(), QButtonGroup(self)
+        outer.addWidget(self.pages, 1)
 
+        self._page("settings", tr("General"))
         self._group(tr("APPEARANCE"))
         self.c_language = self._picker(tr("Language"), "language", i18n.available().items(), self._rebuild)
         self.c_theme = self._picker(tr("Theme"), "theme", ((k, tr(t["name"])) for k, t in theme.THEMES.items()),
                                     self._rebuild)
-
-        self._group(tr("GENERAL"))
+        self._group(tr("WINDOW"))
         self.i_start = self._switch(tr("Start the camera when the app opens"), "start_camera")
         self.i_top = self._switch(tr("Keep the window on top"), "on_top", main.keep_on_top)
 
-        self._group(tr("PHONE"))
+        self._page("keyboard", tr("Shortcuts"),
+                   tr("They work even with another program in front, such as a game or a call.") if WINDOWS else
+                   tr("They work while this window is in front."))
+        self._group()
+        self.b_keys = {}
+        for action, text in hotkeys.ACTIONS.items():
+            self.b_keys[action] = KeyButton(main, action)
+            self.b_keys[action].setMinimumWidth(150)
+            self._row(tr(text), self.b_keys[action],
+                      tr("Another program is using these keys.") if action in main.shortcuts.failed else "")
+        self.l_keys = label("", "muted")
+        self.l_keys.setWordWrap(True)
+        self.d.addWidget(self.l_keys)
+        self.show_key_help()
+
+        self._page("phone", tr("Phone"))
+        self._group(tr("CONNECTION"))
+        self._button(tr("USB debugging"), tr("How to turn on"), main.usb_help)
+        self._button(tr("Wi-Fi connection"), tr("Set up"), self._then(main.open_wifi))
         self.c_mbps = self._picker(
             tr("Wi-Fi quality"), "wifi_mbps", ((n, f"{n} Mbps") for n in WIFI_MBPS),
             lambda: main.engine and main.cfg["connection"] == "wifi" and main.start(),
             tr("Higher looks better, but needs a stronger network."))
-        self._button(tr("Wi-Fi connection"), tr("Set up"), self._then(main.open_wifi))
-        self._button(tr("USB debugging"), tr("How to turn on"), main.usb_help)
+        self._group(tr("CAMERAS"))
         self._button(tr("Detect the cameras again"), tr("Detect"), self._then(main.detect_again),
                      tr("Use it if a camera or quality is missing."))
 
+        self._page("folder", tr("Files"))
         self._group(tr("PHOTOS AND VIDEOS"))
         self._button(tr("Photos folder"), tr("Open"), lambda: open_media_folder("Pictures"))
         self._button(tr("Videos folder"), tr("Open"), lambda: open_media_folder("Movies"))
-
-        self._group(tr("ABOUT"))
+        self._group(tr("EFFECTS"))
         self._button(tr("My effects"), tr("Open"), main.open_my_effects,
                      tr("Effects you create or download. Updates do not touch them."))
         self._button(tr("Shaders folder"), tr("Open"), main.open_folder)
+
+        self._page("about", tr("About"))
+        self._group()
         self._button(f"{NAME} {VERSION}", tr("Website"), lambda: QDesktopServices.openUrl(QUrl(WEBSITE)),
                      tr("Free and open source, GPL v3 or later."))
         self._button(tr("Support the project"), "Ko-fi", lambda: QDesktopServices.openUrl(QUrl(SUPPORT)),
                      tr("BiByCam is free. If you like it, you can support me:"))
-        for w in content.findChildren(QWidget):  # the style changes the sizes
-            w.ensurePolished()
-        self.d.invalidate()
-        needed = self.d.totalHeightForWidth(540) if self.d.hasHeightForWidth() else self.d.sizeHint().height()
+
+        self.nav.addStretch()
+        for layout in self.layouts:
+            layout.addStretch(1)
+        self.b_pages.button(page).click()
+        self.setFixedWidth(760)
         # small screens get a scroll bar; 60: title bar and a margin
-        self.resize(540, min(needed, main.screen().availableGeometry().height() - 60))
+        self.resize(760, min(560, main.screen().availableGeometry().height() - 60))
         paint_title_bar(self)
 
     def _then(self, function):
@@ -732,26 +957,74 @@ class SettingsDialog(QDialog):
             function()
         return run
 
-    def _group(self, title):
-        line = QFrame(objectName="divider")
-        line.setFixedHeight(1)
-        self.d.addWidget(line)
-        self.d.addWidget(label(title, "section"))
+    def _page(self, icon_name, title, detail=""):
+        """Start a page: the next groups and rows go in it."""
+        area = QScrollArea(objectName="settings")
+        area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget(objectName="content")
+        area.setWidget(content)
+        self.d = QVBoxLayout(content)
+        self.d.setContentsMargins(24, 20, 24, 18)
+        self.d.setSpacing(8)
+        self.d.addWidget(label(title, "title"))
+        if detail:
+            text = label(detail, "muted")
+            text.setWordWrap(True)
+            self.d.addWidget(text)
+        self.layouts = [*getattr(self, "layouts", []), self.d]
+        n = self.pages.addWidget(area)
+        b = QPushButton(f"  {title}", objectName="item")
+        b.setCheckable(True)
+        b.setAutoDefault(False)
+        b.setIcon(icon(icon_name, C.muted, C.item_selected_text))
+        b.setIconSize(QSize(18, 18))
+        b.setMinimumHeight(38)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.clicked.connect(lambda: self.pages.setCurrentIndex(n))
+        self.b_pages.addButton(b, n)
+        self.nav.addWidget(b)
+
+    def _group(self, title=""):
+        """Start a card: the next rows go in it."""
+        if title:
+            self.d.addSpacing(8)
+            self.d.addWidget(label(title, "section"))
+        card = QFrame(objectName="card")
+        self.rows = QVBoxLayout(card)
+        self.rows.setContentsMargins(14, 4, 14, 4)
+        self.rows.setSpacing(0)
+        self.d.addWidget(card)
 
     def _row(self, text, widget, detail=""):
-        row, texts = QHBoxLayout(), QVBoxLayout()
+        if self.rows.count():
+            line = QFrame(objectName="cardDivider")
+            line.setFixedHeight(1)
+            self.rows.addWidget(line)
+        holder = QWidget()
+        row, texts = QHBoxLayout(holder), QVBoxLayout()
+        row.setContentsMargins(0, 8, 0, 8)
+        row.setSpacing(12)
+        holder.setMinimumHeight(50)
         texts.setSpacing(2)
         texts.addStretch()
-        texts.addWidget(QLabel(text))
+        name = QLabel(text)
+        name.setWordWrap(True)  # some languages need two lines
+        texts.addWidget(name)
         if detail:
             text_below = label(detail, "muted")
-            text_below.setWordWrap(True)  # some languages need two lines
+            text_below.setWordWrap(True)
             texts.addWidget(text_below)
         texts.addStretch()
         row.addLayout(texts, 1)
         row.addWidget(widget)
         widget.setAccessibleName(text)
-        self.d.addLayout(row)
+        self.rows.addWidget(holder)
+
+    def show_key_help(self, error=""):
+        self.l_keys.setObjectName("error" if error else "muted")
+        self.l_keys.setText(error or tr("Click a shortcut and press the keys. Esc cancels and Backspace removes it."))
+        self.l_keys.style().polish(self.l_keys)
 
     def _picker(self, text, key, options, apply, detail=""):
         c = Picker()
@@ -829,6 +1102,9 @@ class MainWindow(QWidget):
         self.setFocus()
         self.watcher = QTimer(self, interval=700)  # notices shaders edited elsewhere
         self.watcher.timeout.connect(self.show_effects)
+        self.shortcuts = hotkeys.Shortcuts(self)
+        self.shortcuts.pressed.connect(self.run_shortcut, Qt.ConnectionType.QueuedConnection)
+        self.apply_shortcuts()
         self.qt_texts = QTranslator(self)
         self.build()
         self.keep_on_top(self.cfg["on_top"])
@@ -1040,7 +1316,8 @@ class MainWindow(QWidget):
             "help", tr("How to turn on USB debugging"), self.usb_help, C.card_muted))
         c.addWidget(top_strip)
 
-        self.video = Video(radius=10)
+        self.video = Preview()
+        self.video.editor.chosen.connect(lambda area: self.change("crop_area", area))
         self.video.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         c.addWidget(self.video, 1)
 
@@ -1086,6 +1363,37 @@ class MainWindow(QWidget):
         for x in (self.b_message, self.l_recording, self.capture_bar):
             notice.addWidget(x, 0, Qt.AlignmentFlag.AlignCenter)
 
+        self.crop_bar = QFrame(self.video, objectName="overlay")
+        options = QHBoxLayout(self.crop_bar)
+        options.setContentsMargins(4, 4, 4, 4)
+        options.setSpacing(2)
+        self.crop_group = QButtonGroup(self.page)
+        self.b_crop = {}
+        for kind, text, tip in (("none", tr("Whole"), tr("Whole image, without a crop")),
+                                ("square", "1:1", tr("Square crop")),
+                                ("vertical", "9:16", tr("Vertical crop, as in short videos")),
+                                ("custom", tr("Custom crop"), tr("Choose which part of the image appears"))):
+            b = QPushButton(text, objectName="overlayOption")
+            b.setCheckable(True)
+            b.setToolTip(tip)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=0, k=kind: self.choose_crop(k))
+            self.crop_group.addButton(b)
+            self.b_crop[kind] = b
+            options.addWidget(b)
+        self.b_crop_edit = QPushButton(objectName="overlayAction")
+        self.b_crop_edit.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.b_crop_edit.clicked.connect(lambda: self.edit_crop(not self.video.editor.isVisible()))
+        options.addWidget(self.b_crop_edit)
+        self.crop_bar.hide()
+        self.video.above = self.crop_bar
+        self.b_key = self.video.corner = KeyButton(self, "camera", "overlayKey", tr("Shortcut"))
+        self.b_key.setParent(self.video)
+        self.b_key.setIcon(icon("keyboard", "#ffffff"))
+        self.b_key.setIconSize(QSize(18, 18))
+        self.b_key.setToolTip(tr("Keys that turn the camera on or off. Click to choose; Backspace removes them"))
+        self.b_key.setAccessibleName(tr(hotkeys.ACTIONS["camera"]))
+
         strip = QFrame(objectName="strip")
         controls = QVBoxLayout(strip)
         controls.setContentsMargins(margin, margin, margin, margin)
@@ -1115,7 +1423,7 @@ class MainWindow(QWidget):
         bar.setSpacing(12)
         bar.addStretch()
         self.b_mirror = self._round_button("mirror", tr("Mirror image"),
-                                        lambda v: self.change("mirror", v), True)
+                                        lambda: self.mirror(), True)
         self.b_rotate = self._round_button("rotation", tr("Rotate 90°"), self.rotate)
         self.b_torch = self._round_button("torch", tr("Flashlight"),
                                         lambda v: self.change("torch", v), True)
@@ -1316,6 +1624,13 @@ class MainWindow(QWidget):
         self.b_fps[c["fps"]].setChecked(True)
         self.b_mirror.setChecked(c["mirror"])
         self.b_connection[c["connection"]].setChecked(True)
+        self.b_crop[c["crop"]].setChecked(True)
+        if not self.video.editor.grip:
+            self.video.editor.area = list(c["crop_area"])
+            self.video.editor.update()
+        if c["crop"] != "custom" and self.video.editor.isVisible():
+            self.edit_crop(False)
+        self.show_crop()
         for name, section in self.sections.items():
             section.set_open(name not in c["collapsed"])
         has_torch = bool(cam and cam.torch)
@@ -1383,8 +1698,9 @@ class MainWindow(QWidget):
     # ---- app settings
 
     def open_settings(self):
-        while SettingsDialog(self).exec() == SettingsDialog.REOPEN:
-            pass
+        page = 0
+        while (d := SettingsDialog(self, page)).exec() == SettingsDialog.REOPEN:
+            page = d.pages.currentIndex()
 
     def keep_on_top(self, on):
         visible = self.isVisible()
@@ -1818,7 +2134,100 @@ class MainWindow(QWidget):
         return True
 
     def rotate(self):
-        self.change("rotation", str((int(self.cfg["rotation"]) + 90) % 360))
+        # the crop goes along with what it shows; a mirrored image turns the other way
+        self.change_many({"rotation": str((int(self.cfg["rotation"]) + 90) % 360),
+                          "crop_area": valid_area(turn_area(self.cfg["crop_area"], not self.cfg["mirror"]))})
+
+    def mirror(self):
+        x, y, width, height = self.cfg["crop_area"]
+        self.change_many({"mirror": not self.cfg["mirror"], "crop_area": valid_area([1 - x - width, y, width, height])})
+
+    # ---- crop
+
+    def choose_crop(self, kind):
+        values = {"crop": kind}
+        if kind == "custom" and self.cfg["crop_area"] == DEFAULTS["crop_area"]:
+            values["crop_area"] = self._first_area()
+        self.change_many(values)
+        self.edit_crop(kind == "custom")
+
+    def _first_area(self):
+        """Where the custom crop starts: at the crop in use, or a little inside the image."""
+        whole = self.on_air.source if self.on_air else None
+        if not whole or self.cfg["crop"] == "none":
+            return [0.1, 0.1, 0.8, 0.8]
+        x, y, width, height = crop_box(*whole, self.cfg)
+        return valid_area([x / whole[0], y / whole[1], width / whole[0], height / whole[1]])
+
+    def edit_crop(self, on):
+        """Show the whole image with the rectangle over it. The webcam goes on with the cropped one."""
+        on = on and bool(self.on_air) and self.cfg["crop"] == "custom"
+        editor = self.video.editor
+        editor.grip = None
+        editor.setVisible(on)
+        editor.lower()  # under the buttons
+        self.video.margin = 58 if on else 0
+        self.seen, self._capture = -1, None
+        self.show_crop()
+
+    def show_crop(self):
+        editing = self.video.editor.isVisibleTo(self.video)
+        self.crop_bar.setVisible(bool(self.on_air))
+        self.b_crop_edit.setVisible(self.cfg["crop"] == "custom")
+        self.b_crop_edit.setText(tr("Done") if editing else tr("Adjust"))
+        self.crop_bar.layout().activate()
+        self.video.arrange()
+
+    # ---- keyboard shortcuts
+
+    def apply_shortcuts(self):
+        self.shortcuts.apply(self.cfg["shortcuts"])
+
+    def set_shortcut(self, action, keys):
+        """Change the keys of an action; "" removes them. A problem is shown over the image and returned."""
+        others = {a: k for a, k in self.cfg["shortcuts"].items() if a != action}
+        error = ""
+        if keys and not hotkeys.valid(keys):
+            error = tr("Use F1 to F24, or Ctrl or Alt with another key.")
+        elif keys and keys in others.values():
+            used = next(a for a, k in others.items() if k == keys)
+            error = tr("{keys} is already used in “{action}”.").format(
+                keys=hotkeys.display(keys), action=tr(hotkeys.ACTIONS[used]))
+        elif keys:
+            self.shortcuts.apply({**others, action: keys})
+            if action in self.shortcuts.failed:
+                error = tr("Another program already uses {keys}.").format(keys=hotkeys.display(keys))
+        if error:
+            self.apply_shortcuts()
+            self.message(error)
+        else:
+            self.change("shortcuts", {**others, **({action: keys} if keys else {})})
+            self.apply_shortcuts()
+        self.b_key.show_keys()
+        return error
+
+    def run_shortcut(self, action):
+        if action == "camera":
+            self.toggle_camera()
+        elif action == "webcam":
+            self.toggle_webcam(not self.cfg["webcam"])
+        elif action == "photo":
+            self.take_photo()
+        elif action == "record":
+            if self.b_record.isEnabled():
+                self.toggle_recording()
+        elif action == "mirror":
+            self.mirror()
+        elif action == "crop":
+            kinds = list(CROPS)
+            if self.cfg["crop_area"] == DEFAULTS["crop_area"]:
+                kinds.remove("custom")  # never chosen
+            at = kinds.index(self.cfg["crop"]) if self.cfg["crop"] in kinds else -1
+            self.change("crop", kinds[(at + 1) % len(kinds)])
+        elif action == "profile":
+            names = list(self.b_profiles)
+            at = names.index(self.cfg["profile"]) if self.cfg["profile"] in names else -1
+            self.apply_profile(names[(at + 1) % len(names)])
 
     def save(self):
         try:
@@ -1854,7 +2263,8 @@ class MainWindow(QWidget):
                 size = self.on_air.output
             elif self.device:
                 cam = self.device.camera(self.cfg["camera"])
-                size = output_size(*cam.qualities()[self.cfg["quality"]][:2], self.cfg["rotation"])
+                size = crop_box(*output_size(*cam.qualities()[self.cfg["quality"]][:2], self.cfg["rotation"]),
+                                self.cfg)[2:]
             else:
                 size = 1920, 1080
             self.clean_window.fit(size)
@@ -1867,11 +2277,15 @@ class MainWindow(QWidget):
         if self.engine and self.engine.number and self.on_air is not self.engine:
             self.on_air, self.seen = self.engine, -1
         m = self.on_air
+        editing = self.video.editor.isVisible()
+        if m:
+            m.keep_whole = editing
         if m and m.number != self.seen:
             self.seen = m.number
             for v in (self.video, self.clean_window):
                 if v.isVisible() and not v.window().isMinimized():
-                    v.display(m.frame)
+                    whole = m.whole if editing and v is self.video else None
+                    v.display(m.frame if whole is None else whole)
         self.show_state()
         self.show_capture()
 
@@ -1938,7 +2352,7 @@ class MainWindow(QWidget):
         if current == self._capture:
             return
         self._capture = current
-        self.capture_bar.setVisible(bool(self.on_air))
+        self.capture_bar.setVisible(bool(self.on_air) and not self.video.editor.isVisible())
         self.l_recording.setText(text)
         self.l_recording.setVisible(bool(text))
         self.b_record.setEnabled(not saving)
@@ -2012,7 +2426,10 @@ class MainWindow(QWidget):
         self.q_virtual.setProperty("active", on_air)
         self.q_virtual.style().polish(self.q_virtual)
         if notice:
+            self.edit_crop(False)
             self.video.display(None)
+        self.show_crop()
+        if notice:
             self.clean_window.display(None)
         turn_on = not m or bool(m.error)
         self.b_power.setProperty("off", turn_on)
@@ -2022,6 +2439,7 @@ class MainWindow(QWidget):
     def closeEvent(self, e):
         self.clock.stop()
         self.watcher.stop()
+        self.shortcuts.release()
         self.save()
         self.hide()
         self.clean_window.close()

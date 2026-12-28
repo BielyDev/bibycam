@@ -11,6 +11,9 @@ Use an Android phone's camera as a webcam on Windows and Linux, over USB or Wi-F
 - Mirroring and flashlight
 - GLSL effects on the graphics card: noise reduction, sharpen, bloom, vignette, Color Ramp and more
 - Zoom, flashlight, rotation and adjustments change live; camera, quality and fps reopen the camera while keeping the last image
+- Face effects: makeup, eye and hair color, lighting, outline, anime blush and a privacy mask for the eyes or the whole face
+- Crop over the camera image: square, vertical or any area you choose, with the border around the crop
+- Keyboard shortcuts for the camera, photos, recording and more
 - Your own effects, written inside the app with the result on the camera, and folders to organize the list
 - Custom border: heart, star, hexagon and other shapes, two colors, neon glow and your own frame image
 - Virtual webcam for Discord, Zoom and other apps
@@ -94,9 +97,23 @@ The border can be straight, rounded, a circle or **Custom**. The custom one has 
 
 Copy a file from the `languages` folder, change the `language` name and translate the right-hand texts, keeping the parts in braces such as `{name}`. The new language appears in the settings.
 
+## Crop
+
+The buttons over the camera image choose the crop: **Whole**, **1:1**, **9:16** or **Custom crop**. In **Custom crop**, drag the sides and corners of the rectangle, or its middle to move it, and click **Done**. While you adjust, the virtual webcam goes on with the last crop. The effects and the border use only the cropped image, and each profile keeps its own crop.
+
+## Keyboard shortcuts
+
+The button at the bottom right of the image chooses the keys that turn the camera on or off. The others are in **Settings** > **Shortcuts**: virtual camera, photo, recording, mirror, next crop and next profile. No shortcut comes turned on. They can be F1 to F24, or Ctrl or Alt with another key.
+
+On Windows they work with any program in front, and while BiByCam is open no other program receives those keys. On Linux they only work while the BiByCam window is in front.
+
 ## Folders of effects
 
 In **EFFECTS**, **+** > **New folder** groups effects of the list. A folder can be closed, moved, renamed and turned on or off as a whole. The three-dot menu of each effect moves it to another folder. Effects are drawn from top to bottom, so moving one to a folder may change the result.
+
+## Privacy mask
+
+**Privacy Mask**, in the Face group, hides the eyes or the whole face with pixels, blur or a solid color. While no face is found, it covers the whole image, unless you turn that off. It follows only one face, so other people in the image are not hidden. Pixels and blur can sometimes be partly undone: for the best protection, use the solid color. Leave it at the top of the list, so the other effects, such as Mirror, only receive the image already covered, and check the image before going live: if the graphics card rejects the effects, the image appears without them.
 
 ## Creating an effect
 
@@ -122,7 +139,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 - `iPrevious` is this effect's result on the previous frame.
 - `iFace` has the areas of the face: skin in `.r`, lips in `.g`, inside of the mouth in `.b` and eyes in `.a`, from 0 to 1. The face is only looked for when an active effect uses these values, and everything runs on your computer.
 - `iHair` has the hair of the person whose face was found, in `.r`, from 0 to 1.
-- For effects that follow the face, with positions in pixels like `fragCoord`: `iFacePresence` (0 without a face, 1 with one), `iFaceWidth`, `iFaceCenter` (x, y, tilt), `iEyes` (x, y of each eye) and `iMouth` (x, y, width, opening). `iFaceMap` sticks a drawing to the skin, even when the head turns: in `texelFetch(iFaceMap, ivec2(fragCoord), 0)`, `.xy` is the position on the face opened flat (0 to 1, with the nose near 0.5, 0.45) and `.z` is 1 on the face. They refer to the camera image, so effects that move the image, such as Caricature and Mirror, work best at the end of the list.
+- For effects that follow the face, with positions in pixels like `fragCoord`: `iFacePresence` (0 without a face, 1 with one), `iFaceWidth`, `iFaceCenter` (x, y, tilt), `iEyes` (x, y of each eye), `iIrises` (x, y of each iris), `iIrisSize` (its radius) and `iMouth` (x, y, width, opening). `iFaceMap` sticks a drawing to the skin, even when the head turns: in `texelFetch(iFaceMap, ivec2(fragCoord), 0)`, `.xy` is the position on the face opened flat (0 to 1, with the nose near 0.5, 0.45) and `.z` is 1 on the face. They refer to the camera image, so effects that move the image, such as Caricature and Mirror, work best at the end of the list.
 - `iResolution`, `iTime`, `iTimeDelta`, `iFrame` and `iMouse` (always zero) are also available.
 - The image updates when you save the file. If there is an error, it appears in the panel and the last good version keeps running.
 - Shadertoy shaders with several passes (Buffer A, B...) or other textures do not work.
@@ -175,6 +192,7 @@ In `scripts/`:
 - `effects.py`: reads and runs the shaders
 - `face.py`: finds the face for the face effects, with the model in `models/`
 - `hair.py`: finds the hair for the hair effects
+- `hotkeys.py`: the keyboard shortcuts
 - `border.py`: image shape and frame
 - `obs_webcam.py`: sends images to the OBS Virtual Camera, on Windows
 - `linux_webcam.py`: sends images to the virtual webcam of v4l2loopback, on Linux

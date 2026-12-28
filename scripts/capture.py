@@ -25,6 +25,7 @@ from av.video.reformatter import VideoReformatter
 import device as devices
 import border
 import effects
+import hotkeys
 import i18n
 import legacy
 import paths
@@ -44,6 +45,8 @@ NO_WINDOW = subprocess.CREATE_NO_WINDOW if WINDOWS else 0
 EXE = ".exe" if WINDOWS else ""
 WIFI_MBPS = (10, 20, 30, 40)  # many networks stutter above 20
 
+CROPS = {"none": None, "square": (1, 1), "vertical": (9, 16), "custom": None}  # name: proportion
+MIN_CROP = 0.1  # of each side
 ADJUSTMENTS = {  # name: (label, minimum, maximum)
     "brightness": ("Brightness", -0.5, 0.5),
     "gamma": ("Gamma", -1.0, 1.0),
@@ -55,11 +58,12 @@ LIVE_LOOK = dict(brightness=0.0, gamma=-0.10, contrast=0.15, saturation=-0.35, t
 DEFAULTS = dict(
     camera="0", quality="1080p 16:9", fps="30", zoom=0, rotation="0", mirror=True, torch=False,
     profile="Live", effects=[], webcam=True, connection="usb", wifi="", wifi_mbps=20,
-    start_camera=True, on_top=False, collapsed=[], language="en", theme=theme.DEFAULT_THEME,
+    crop="none", crop_area=[0.0, 0.0, 1.0, 1.0],  # left, top, width and height, as parts of the image
+    shortcuts={}, start_camera=True, on_top=False, collapsed=[], language="en", theme=theme.DEFAULT_THEME,
     **border.DEFAULTS, **LIVE_LOOK,
 )
 # what a saved profile keeps; flashlight, webcam and connection are left out on purpose
-PROFILE_KEYS = ("camera", "quality", "fps", "rotation", "mirror", "zoom", "effects",
+PROFILE_KEYS = ("camera", "quality", "fps", "rotation", "mirror", "zoom", "effects", "crop", "crop_area",
                 *border.DEFAULTS, *ADJUSTMENTS)
 
 
@@ -69,6 +73,34 @@ def wifi_address(text):
     if not m or any(int(n) > 255 for n in m[1].split(".")) or not 0 < int(m[2] or 5555) < 65536:
         return None
     return f"{m[1]}:{m[2] or 5555}"
+
+
+def valid_area(area):
+    """Keep the crop area inside the image and not too small."""
+    if len(area) != 4 or not all(type(n) in (int, float) and np.isfinite(n) for n in area):
+        return list(DEFAULTS["crop_area"])
+    width, height = (min(max(float(n), MIN_CROP), 1.0) for n in area[2:])
+    return [min(max(float(area[0]), 0.0), 1 - width), min(max(float(area[1]), 0.0), 1 - height), width, height]
+
+
+def turn_area(area, clockwise):
+    """The same crop area after the image is rotated 90 degrees."""
+    x, y, width, height = area
+    return [1 - y - height, x, height, width] if clockwise else [y, 1 - x - width, height, width]
+
+
+def crop_box(width, height, cfg):
+    """(left, top, width, height) of the crop, in pixels. The size is a multiple of 4, for the video and the webcam."""
+    if proportion := CROPS[cfg["crop"]]:
+        across, down = proportion
+        w, h = min(width, height * across / down), min(height, width * down / across)
+        x, y = (width - w) / 2, (height - h) / 2
+    elif cfg["crop"] == "custom":
+        x, y, w, h = (part * side for part, side in zip(cfg["crop_area"], (width, height) * 2))
+    else:
+        return 0, 0, width, height
+    w, h = (min(max(round(n / 4) * 4, 64), side) for n, side in ((w, width), (h, height)))
+    return min(round(x), width - w), min(round(y), height - h), w, h
 
 
 def validate(saved):
@@ -86,6 +118,10 @@ def validate(saved):
     cfg["zoom"] = min(max(cfg["zoom"], -40), devices.ZOOM_MAX)
     cfg["effects"] = effects.validate(cfg["effects"])
     border.validate(cfg)
+    if cfg["crop"] not in CROPS:
+        cfg["crop"] = "none"
+    cfg["crop_area"] = valid_area(cfg["crop_area"])
+    cfg["shortcuts"] = hotkeys.validate(cfg["shortcuts"])
     cfg["wifi"] = wifi_address(cfg["wifi"]) or ""
     if cfg["connection"] != "wifi" or not cfg["wifi"]:
         cfg["connection"] = "usb"
@@ -615,6 +651,8 @@ class Engine:
         self.stopping = threading.Event()
         self.frame, self.number = None, 0
         self.raw, self.arrived, self.adjust_error = None, threading.Event(), None
+        self.source = None  # size before the crop
+        self.keep_whole, self.whole = False, None  # the image before the crop, while it is being chosen
         self.error, self.error_kind, self.output, self.fps = None, "", None, 0
         self.count, self.started = 0, time.monotonic()
         self.phone = self.device = self.camera = None
@@ -738,6 +776,10 @@ class Engine:
                 frame, cfg = self.raw, self.cfg
                 output = output_size(frame.width, frame.height, cfg["rotation"])
                 img = process(frame, output, cfg, self.adjustment, converter)
+                self.whole, self.source = img if self.keep_whole else None, output
+                x, y, width, height = crop_box(*output, cfg)
+                if (width, height) != output:  # before the effects and the border, so they fit the crop
+                    img = np.ascontiguousarray(img[y:y + height, x:x + width])
                 self.target.send(self, img, cfg)
                 self._control_camera(phone, cfg)
         except Exception as e:
