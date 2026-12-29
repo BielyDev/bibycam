@@ -40,7 +40,7 @@ const base = location.pathname.replace(/\/$/, "");
 const video = $("video"), canvas = document.createElement("canvas"), paint = canvas.getContext("2d", { alpha: false });
 let stream = null, side = "back", wanted = { width: 1920, height: 1080, fps: 30, bitrate: 8e6 };
 let encoder = null, made = "", codec = 0, number = 0, sending = false, needKey = true, lastKey = 0, due = 0;
-let link = null, lock = null, opening = null, connecting = false;
+let link = null, lock = null, opening = null, connecting = false, light = false, told = "";
 
 $("text").textContent = T.intro; $("start").textContent = T.start;
 $("switch").textContent = T.switch; $("keep").textContent = T.keep;
@@ -127,16 +127,20 @@ async function connect() {
 
 function lost(which) {
   if (which !== link) return;
-  sending = false; link = null; show(); connect();
+  sending = false; link = null; show(); torch(false); connect();
 }
 
-function hello() {
+function hello(changed) {
   const track = stream && stream.getVideoTracks()[0];
   if (!track || !link) return;
   const now = track.getSettings(), can = track.getCapabilities ? track.getCapabilities() : {};
   const most = (name, other) => (can[name] && can[name].max) || other;
-  link.send(json({ type: "hello", side, width: most("width", 1920), height: most("height", 1080),
-                   fps: Math.round(most("frameRate", now.frameRate || 30)), paused: document.hidden }));
+  const what = { type: "hello", side, width: most("width", 1920), height: most("height", 1080),
+                 fps: Math.round(most("frameRate", now.frameRate || 30)), torch: !!can.torch };
+  const text = JSON.stringify(what);
+  if (changed && text === told) return;
+  told = text;
+  link.send(json({ ...what, paused: document.hidden }));
 }
 
 async function obey(order) {
@@ -146,9 +150,10 @@ async function obey(order) {
     wanted = order;
     try { await openCamera(other); } catch (e) { return refused(e); }
     number = order.number; made = ""; needKey = true; sending = true;
-    show(); hello();
+    show(); hello(); torch(order.torch);
   } else if (order.type === "key") needKey = true;
-  else if (order.type === "replaced") { sending = false; show(); }
+  else if (order.type === "torch") torch(order.on);
+  else if (order.type === "replaced") { sending = false; show(); torch(false); }
 }
 
 // ---- camera
@@ -169,6 +174,18 @@ async function openCamera(again) {
     await video.play();
   })();
   try { await opening; } finally { opening = null; }
+}
+
+async function torch(on) {
+  const track = stream && stream.getVideoTracks()[0];
+  if (!track || !on && !light) return;
+  light = on;
+  const only = { advanced: [{ torch: on }] };
+  // some browsers forget the size if it is not repeated, and others refuse both together
+  try {
+    await track.applyConstraints({ width: { ideal: wanted.width }, height: { ideal: wanted.height },
+                                   frameRate: { ideal: wanted.fps }, ...only });
+  } catch { await track.applyConstraints(only).catch(e => console.warn(e)); }
 }
 
 function refused(e) {
@@ -241,6 +258,7 @@ function next() {
 }
 next();
 setInterval(() => { if (link) link.send(json({ type: "alive", paused: document.hidden })); }, 250);
+setInterval(() => { if (sending && !opening) hello(true); }, 1000);  // some phones only find the flashlight later
 
 // ---- buttons
 

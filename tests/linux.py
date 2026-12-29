@@ -8,6 +8,7 @@ import sys
 import tempfile
 import time
 import traceback
+from fractions import Fraction
 from pathlib import Path
 
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()  # do not touch the user's settings
@@ -75,6 +76,77 @@ try:
 except capture.CameraError as e:
     check("no phone", "No phone found" in str(e) or "is not installed" in str(e), str(e))
 
+
+
+def phone_page():
+    """What the page of the phone does, without a browser: say hello and send video."""
+    import http.client
+    import json
+    import ssl
+    import struct
+    from urllib.parse import urlsplit
+
+    import browser_camera
+
+    class Target:
+        image = None
+
+        def send(self, engine, image, cfg):
+            self.image = image.bgr()
+            engine.deliver({}, image.size)
+
+    target = Target()
+    engine = capture.Engine(dict(capture.DEFAULTS, connection="browser", quality="720p 16:9", mirror=False,
+                                 **{k: 0.0 for k in capture.ADJUSTMENTS}), target)
+    try:
+        for _ in range(100):
+            if engine.error or browser_camera.server.address:
+                break
+            time.sleep(0.1)
+        url = urlsplit(browser_camera.server.address)
+        trusted = ssl.create_default_context(cafile=str(browser_camera.CERTIFICATE))
+        web = http.client.HTTPSConnection(url.hostname, url.port, timeout=10, context=trusted)
+
+        def ask(method, path, *messages):
+            web.request(method, path, b"".join(struct.pack(">I", len(m)) + m for m in messages))
+            answer = web.getresponse()
+            return answer.status, answer.read()
+
+        status, page = ask("GET", url.path)
+        check("page for the phone", status == 200 and b"VideoEncoder" in page, str(status))
+        check("page needs its address", ask("GET", "/another")[0] == 404)
+        hello = b"\0" + json.dumps({"type": "hello", "side": "back", "width": 1920, "height": 1080, "fps": 30}).encode()
+        order = None
+        for _ in range(100):
+            orders = json.loads(ask("POST", url.path + "/send/test", hello)[1])
+            if order := next((o for o in orders if o["type"] == "open"), None):
+                break
+            time.sleep(0.05)
+        encoder = av.CodecContext.create("libx264", "w")
+        encoder.width, encoder.height, encoder.pix_fmt = 1280, 720, "yuv420p"
+        encoder.time_base, encoder.options = Fraction(1, 30), {"tune": "zerolatency", "preset": "ultrafast"}
+        for i in range(90):
+            frame = av.VideoFrame.from_ndarray(img, format="bgr24").reformat(format="yuv420p")
+            frame.pts = i
+            for packet in encoder.encode(frame):
+                kind = 1 if packet.is_keyframe else 2
+                ask("POST", url.path + "/send/test", bytes([kind, order["number"], 0]) + bytes(packet))
+            if engine.number > 5:
+                break
+            time.sleep(1 / 30)
+        same = target.image is not None and target.image.shape == img.shape
+        error = np.abs(target.image.astype(int) - img).mean() if same else -1
+        check("video from the browser", same and error < 8, f"{engine.output} {error:.1f} {engine.error}")
+    finally:
+        engine.stop()
+        engine.wait()
+
+
+try:
+    phone_page()
+except Exception:
+    traceback.print_exc()
+    check("browser connection", False)
 
 if "webcam" in sys.argv:
     import linux_webcam

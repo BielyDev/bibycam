@@ -737,17 +737,22 @@ class Engine:
     def _capture_from(self, source):
         self.phone = source
         device = source.detect(self.cfg["camera"])
+        describe = getattr(source, "describe", None)
         if self.stopping.is_set():
             return
         cfg = devices.adapt(self.cfg, device)
         self.camera = device.camera(cfg["camera"])
         self.device = device
+        self.torch = cfg["torch"] and self.camera.torch
         self._stop_previous()  # two programs, or engines, cannot open the same camera
         size = self.camera.qualities()[cfg["quality"]][:2]
         self._set_pace(int(cfg["fps"]), source.open(self.camera, size, int(cfg["fps"])) or int(cfg["fps"]))
         self._start_adjusting(source)
         while not self.stopping.is_set():
             self._received(source.read())
+            if describe and (now := describe()) != self.device:
+                self.camera = now.camera(self.camera.id)
+                self.device = now
 
     def _capture_phone(self):
         wifi = self.cfg["wifi"] if self.cfg["connection"] == "wifi" else ""
@@ -789,7 +794,7 @@ class Engine:
             if self.cfg["connection"] == "pc" and not self.options:
                 self._capture_from(PcCamera())
             elif self.cfg["connection"] == "browser" and not self.options:
-                self._capture_from(BrowserCamera(self.cfg["wifi_mbps"]))
+                self._capture_from(BrowserCamera(self.cfg["wifi_mbps"], self.cfg["torch"]))
             else:
                 self._capture_phone()
         except Exception as e:
@@ -812,17 +817,19 @@ class Engine:
 
     def _control_camera(self, phone, cfg):
         """Send zoom and flashlight to the camera. Only works after the first frame."""
-        if self.options or self.camera.on_pc:
+        if self.options:
+            return
+        torch = cfg["torch"] and self.camera.torch
+        if torch != self.torch:
+            phone.set_torch(torch)
+            self.torch = torch
+        if self.camera.on_pc:
             return
         missing = min(max(cfg["zoom"], self.camera.zoom_min), self.camera.zoom_max) - self.zoom
         if missing:
             steps = max(-3, min(3, missing))  # a few per frame: the zoom glides
             phone.change_zoom(steps)
             self.zoom += steps
-        torch = cfg["torch"] and self.camera.torch
-        if torch != self.torch:
-            phone.set_torch(torch)
-            self.torch = torch
 
     def _adjust_loop(self, phone):
         """Send the frames to the output in parallel with decoding."""

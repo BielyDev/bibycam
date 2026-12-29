@@ -5,6 +5,7 @@ Use an Android phone's camera, or any camera connected to the computer, as a web
 ## Features
 
 - Detects the phone's cameras and only offers what each one supports, up to 4K
+- A phone through its browser, by scanning a code: no USB debugging and nothing to install on the phone (experimental)
 - Cameras connected to the computer: webcams, capture cards and virtual cameras of other programs, with the same effects and border
 - Switch camera, quality, fps and rotation
 - Brightness, gamma, contrast, saturation and temperature in real time
@@ -30,14 +31,15 @@ Use an Android phone's camera, or any camera connected to the computer, as a web
 ## Requirements
 
 - Windows 10 or 11, or Linux (see [Linux](#linux-experimental))
-- Phone with Android 12 or newer and **USB debugging** turned on. iPhones are not supported.
+- For the USB cable and Wi-Fi: a phone with Android 12 or newer and **USB debugging** turned on
+- For the browser: a phone with an updated browser, on the same network as the computer. It was tested on Android. It may work on an iPhone, but nobody has tested it yet.
 
 The Windows package already includes everything needed to use the phone's camera.
 
 ## How to use
 
 1. Extract the whole package zip and open `BiByCam.exe`.
-2. Connect the phone over USB and accept the debugging prompt.
+2. Connect the phone over USB and accept the debugging prompt. For another way to connect, click the button at the top, next to the list of cameras.
 
 Windows may warn that the app is from an unknown publisher, because the `.exe` is not digitally signed.
 
@@ -87,13 +89,25 @@ On Linux, see also the section above.
 ## Wi-Fi connection (experimental)
 
 1. Connect the phone with the cable, with the PC on the same Wi-Fi network.
-2. Click **Wi-Fi**, then **Set up over the USB cable**. When the image appears, you can unplug the cable.
+2. Choose **Wi-Fi** in the button at the top, then **Set up over the USB cable**. When the image appears, you can unplug the cable.
 
 This lasts until the phone restarts. Only use it on networks you trust: while active, the phone accepts debugging requests over the network. The Wi-Fi quality can be changed in the settings.
 
+## Connection through the browser (experimental)
+
+1. With the phone and the computer on the same network, choose **Browser** in the button at the top and turn on the camera.
+2. If Windows asks about the firewall, allow BiByCam in the type of network you use. If you are not sure, allow both private and public networks. On Linux with a firewall, allow the TCP port 48765.
+3. Scan the code with the phone and open the address.
+4. The browser warns that the connection is not private, because the certificate was made by your own computer. Check that the address is the one shown in BiByCam, and choose to continue.
+5. Tap **Start the camera** and allow the camera. Keep the page open and the screen on.
+
+The video goes encrypted, straight to your computer, without passing through the internet. The address changes every time BiByCam opens, and the page only exists while this connection is in use. The flashlight works if the browser allows it, and the zoom is made by the app. The quality of the video is the Wi-Fi one, in the settings.
+
+If the phone cannot open the page, check the firewall, and whether the network isolates the devices, as guest networks usually do.
+
 ## Using a camera of the computer
 
-Click **PC**, next to **USB** and **Wi-Fi**, and choose the camera. No phone is needed. The first time, some cameras take a few seconds to tell which qualities they support; if you change something in the camera, use **Detect the cameras again** in the settings.
+Choose **Camera of the PC** in the button at the top, and then the camera. No phone is needed. The first time, some cameras take a few seconds to tell which qualities they support; if you change something in the camera, use **Detect the cameras again** in the settings.
 
 The zoom is made by the app, and there is no flashlight. Profiles keep the camera, quality, fps and zoom of the phone, so changing the profile does not change the camera of the computer. On Windows, OBS Virtual Camera is not listed, because it is where BiByCam sends its image. On Linux, your user may need to be in the `video` group, and the virtual devices of v4l2loopback are not listed.
 
@@ -180,6 +194,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 | Virtual camera busy | Stop the virtual camera in the other program that is using it, such as OBS |
 | Connect the phone with the USB cable | Check the cable and USB debugging |
 | Linux blocked access to the phone | Install the udev rules, add your user to the `plugdev` group if your system has it, and reconnect the cable |
+| The phone does not open the page of the code | Put both on the same network and allow BiByCam in the firewall |
 | Windows says `adb.exe` is in use when you replace or delete the app folder | Close BiByCam and end `adb.exe` in the Task Manager |
 
 ## Limitations
@@ -211,6 +226,7 @@ On Linux, install scrcpy and open `BiByCam.sh`.
 - `languages/`: the translations
 - `models/`: the face, hair and person models
 - `images/`: the icon
+- `web/`: the page the phone opens in the browser connection
 - `tests/`: checks that run on Linux, in GitHub Actions
 
 In `scripts/`:
@@ -219,6 +235,9 @@ In `scripts/`:
 - `capture.py`: phone connection, decoding and virtual webcam
 - `device.py`: detection of each phone's cameras
 - `pc_camera.py`: cameras connected to the computer
+- `browser_camera.py`: the camera of a phone through its browser
+- `certificate.py`: the certificate of that page
+- `qr.py`: the code the phone scans
 - `effects.py`: reads and runs the shaders
 - `face.py`: finds the face for the face effects, with the model in `models/`
 - `hair.py`: finds the hair for the hair effects

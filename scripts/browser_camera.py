@@ -100,13 +100,15 @@ def _check(message):
         return min(max(int(value), low), high) if type(value) in (int, float) and value == value else default
     side = message.get("side")
     return {"side": side if side in SIDES else "back", "width": number("width", 320, 8192, 1920),
-            "height": number("height", 240, 8192, 1080), "fps": number("fps", 5, FPS_MAX, 30)}
+            "height": number("height", 240, 8192, 1080), "fps": number("fps", 5, FPS_MAX, 30),
+            "torch": message.get("torch") is True}
 
 
 class Server:
     def __init__(self):
         self.token = secrets.token_urlsafe(9)
         self.address = ""  # of the page
+        self._port = PORT  # the last one used, so an open page finds its way back
         self.client = None  # the last page that connected
         self.limits = {}  # side -> what the page told about it
         self._users = 0
@@ -134,7 +136,7 @@ class Server:
     def _open(self):
         ip = local_address()
         self._context = certificate.context(CERTIFICATE, ip)
-        for port in (PORT, 0):
+        for port in (self._port, 0):
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             try:
                 if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
@@ -149,7 +151,8 @@ class Server:
                 if not port:
                     raise CameraError(tr("Could not open the page for the phone."), "browser") from None
         self._socket = s
-        self.address = f"https://{ip}:{s.getsockname()[1]}/{self.token}"
+        self._port = s.getsockname()[1]
+        self.address = f"https://{ip}:{self._port}/{self.token}"
         threading.Thread(target=self._accept, args=(s,), daemon=True).start()
 
     def _accept(self, listener):
@@ -303,9 +306,10 @@ class BrowserCamera:
 
     numbers = 0  # of the settings sent to the page, from 0 to 255
 
-    def __init__(self, mbps):
+    def __init__(self, mbps, torch=False):
         self.stopping = threading.Event()
         self.mbps = mbps
+        self.torch = torch
         self.waiting = True  # for the page: the interface shows the QR code
         self.inside = False
         self.client = self.decoder = None
@@ -318,14 +322,19 @@ class BrowserCamera:
         server.enter()
         self.inside = True
         self._wait()
+        return self.describe()
+
+    def describe(self):
+        """What the page told so far. It can change: a side is only known after it is opened."""
         cameras = []
-        info = self.client.info if self.client else {"side": "back", "width": 1920, "height": 1080, "fps": 30}
+        info = self.client.info if self.client else {"side": "back", "width": 1920, "height": 1080, "fps": 30,
+                                                            "torch": False}
         for side, name in SIDES.items():
             known = server.limits.get(side, info)
             longer, shorter = max(known["width"], known["height"]), min(known["width"], known["height"])
             sizes = tuple(q[:2] for q in QUALITIES.values() if q[0] <= longer and q[1] <= shorter) or ((640, 480),)
             cameras.append(Camera(side, name, sizes, tuple(map(str, range(5, known["fps"] + 1))),
-                                  0, ZOOM_MAX, False, True))
+                                  0, ZOOM_MAX, known["torch"] and (side in server.limits or side == info["side"]), True))
         return Device("", "", tuple(cameras))
 
     def _wait(self):
@@ -349,7 +358,12 @@ class BrowserCamera:
         if self.client:
             bitrate = min(self.mbps * 1_000_000, width * height * fps // 4)
             self.client.order(type="open", number=self.number, side=side, width=width, height=height, fps=fps,
-                              bitrate=bitrate)
+                              bitrate=bitrate, torch=self.torch)
+
+    def set_torch(self, on):
+        self.torch = on
+        if self.client:
+            self.client.order(type="torch", on=on)
 
     def read(self):
         """The next images. Empty if it was asked to stop, or while the page is not there."""
