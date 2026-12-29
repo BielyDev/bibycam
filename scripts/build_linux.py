@@ -14,9 +14,9 @@ import paths
 
 ROOT = paths.APP
 FILES = ("BiByCam.sh", "requirements.txt", "README.md", "LICENSE", "THIRD_PARTY_LICENSES.md")
-FOLDERS = ("scripts", "shaders", "languages", "models", "images")
+FOLDERS = ("scripts", "shaders", "languages", "models", "images", "web")
 UNUSED = ("build.py", "build_linux.py", "obs_webcam.py")
-TEXT = (".sh", ".txt", ".md", ".py", ".glsl", ".json", "")
+TEXT = (".sh", ".txt", ".md", ".py", ".glsl", ".json", ".html", "")
 
 
 def main():

@@ -8,6 +8,7 @@ from html import escape
 from pathlib import Path
 
 import cv2
+import numpy as np
 from PySide6.QtCore import (
     QByteArray, QEvent, QLibraryInfo, QPointF, QRectF, QRegularExpression, QSize, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
     Signal)
@@ -27,9 +28,10 @@ import pc_camera
 import hotkeys
 import i18n
 import paths
+import qr
 import theme
 from capture import (
-    ADJUSTMENTS, CONFIG, CROPS, DEFAULTS, LIVE_LOOK, MIN_CROP, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
+    ADJUSTMENTS, CONFIG, CROPS, DEFAULTS, LIVE_LOOK, MIN_CROP, OWN_CAMERAS, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
     Webcam, crop_box, from_look, load_config, load_profiles, look, output_size, set_up_wifi, switch_source, turn_area, valid_area, wifi_address,
     write_json)
 from i18n import tr
@@ -140,6 +142,13 @@ def label(text, name):
     r = QLabel(text)
     r.setObjectName(name)
     return r
+
+
+def code_picture(text):
+    code = np.pad(1 - qr.matrix(text), 3, constant_values=1).astype(np.uint8) * 255
+    side = 190 // len(code) * len(code)
+    code = np.ascontiguousarray(np.kron(code, np.ones((side // len(code),) * 2, np.uint8)))
+    return QPixmap.fromImage(QImage(code.data, side, side, side, QImage.Format.Format_Grayscale8).copy())
 
 
 class Video(QWidget):
@@ -1104,8 +1113,8 @@ class MainWindow(QWidget):
         self.options = options
         self.cfg = load_config()
         # the last phone, until one connects; the cameras of the PC are only known by looking for them
-        self.device = devices.recall() if self.cfg["connection"] != "pc" else None
-        self.other_device = devices.recall() if self.cfg["connection"] == "pc" else None
+        self.devices = {"phone": devices.recall()}  # the last one of each kind of connection
+        self.device = self.devices.get(self.kind())
         if self.device:
             self.cfg = devices.adapt(self.cfg, self.device)
         self.profiles = load_profiles()
@@ -1352,10 +1361,11 @@ class MainWindow(QWidget):
         self.b_connection = {}
         for kind, text, tip in (("usb", "USB", tr("USB cable: best quality and lowest delay")),
                                   ("wifi", "Wi-Fi", tr("No cable, with slightly lower quality")),
-                                  ("pc", "PC", tr("A camera connected to this computer"))):
+                                  ("pc", "PC", tr("A camera connected to this computer")),
+                                  ("browser", "Web", tr("A phone through its browser, without any setup (experimental)"))):
             b = QPushButton(text, objectName="segment")
             b.setCheckable(True)
-            b.setFixedWidth(62)
+            b.setFixedWidth(53)
             b.setToolTip(tip)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=0, t=kind: self.switch_connection(t))
@@ -1374,8 +1384,12 @@ class MainWindow(QWidget):
         notice = QVBoxLayout(self.video)
         notice.setSpacing(6)
         notice.addStretch()
+        self.l_code = QLabel()  # QR code of the page for the phone
+        self.l_code.hide()
+        notice.addWidget(self.l_code, 0, Qt.AlignmentFlag.AlignCenter)
         self.l_notice = label("", "videoTitle")
         self.l_help = label("", "videoMuted")
+        self.l_help.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)  # to copy the address
         for l in (self.l_notice, self.l_help):
             l.setAlignment(Qt.AlignmentFlag.AlignCenter)
             l.setWordWrap(True)
@@ -1746,7 +1760,7 @@ class MainWindow(QWidget):
             self.c_camera.addItem(icon("camera", C.field_text), short, other.id)
             self.c_camera.setItemData(self.c_camera.count() - 1, name, Qt.ItemDataRole.ToolTipRole)
         self.c_camera.setCurrentIndex(self.c_camera.findData(c["camera"]))
-        self.c_camera.setPlaceholderText(tr("Connect the phone") if c["connection"] != "pc" else tr("Camera"))
+        self.c_camera.setPlaceholderText(tr("Connect the phone") if c["connection"] not in OWN_CAMERAS else tr("Camera"))
         self.c_camera.setEnabled(bool(cam))
         self.c_camera.setToolTip((self.device.model or cam.name) if cam else "")
         self.c_quality.clear()
@@ -1802,8 +1816,9 @@ class MainWindow(QWidget):
     def change_many(self, values, restart=False, record=True):
         values = switch_source(self.cfg, values)
         new = {**self.cfg, **values}
-        if (new["connection"] == "pc") != (self.cfg["connection"] == "pc"):
-            self.device, self.other_device = self.other_device, self.device
+        if self.kind(new) != self.kind():
+            self.devices[self.kind()] = self.device
+            self.device = self.devices.get(self.kind(new))
         if self.device:
             new = devices.adapt(new, self.device)
         changed = new != self.cfg
@@ -1825,6 +1840,11 @@ class MainWindow(QWidget):
             self.engine.update(self.cfg)
             if self.on_air and self.on_air is not self.engine:
                 self.on_air.update(self.cfg)
+
+    def kind(self, cfg=None):
+        """Whose cameras are listed: of the phone on adb, of the PC or of the page in the browser."""
+        connection = (cfg or self.cfg)["connection"]
+        return connection if connection in OWN_CAMERAS else "phone"
 
     def travel(self, back):
         """Undo or redo one step, and show the tab with what changed."""
@@ -2498,6 +2518,8 @@ class MainWindow(QWidget):
                  if v.isVisible() and not v.window().isMinimized()}
         # the graphics card makes each image in the size it is shown, and none for a hidden window
         self.output.views = {name: v.room() for name, v in shown.items()}
+        if side := getattr(self.engine and self.engine.phone, "take_switch", str)():  # chosen in the page
+            self.switch_camera(side)
         if self.output.photo is not None:
             photo, self.output.photo = self.output.photo, None
             self.save_photo(photo)
@@ -2589,6 +2611,7 @@ class MainWindow(QWidget):
         m = self.engine
         notice = help_text = detail = extra = ""
         by_usb, on_pc = (self.cfg["connection"] == kind for kind in ("usb", "pc"))
+        page = m.phone.address if m and not m.error and getattr(m.phone, "waiting", False) else ""
         if not m:
             color, state, notice = C.idle, tr("Off"), tr("Camera is off")
             help_text = tr("Use the green button to turn it on.")
@@ -2605,6 +2628,10 @@ class MainWindow(QWidget):
             elif m.error_kind == "wifi":
                 help_text += tr(" If it was restarted, set it up again over the cable.")
                 extra = tr("Set up Wi-Fi")
+        elif page:
+            color, state, notice = C.yellow, tr("Waiting for the phone"), tr("Scan with the phone's camera")
+            help_text = tr("Both must be on the same network. The browser will warn about the connection: "
+                           "choose to continue, because the page comes from this computer.") + f"\n\n{page}"
         elif m.number == 0 and self.on_air:
             color, state, detail = C.yellow, tr("Switching..."), tr("The image will be right back")
         elif m.number == 0:
@@ -2635,7 +2662,7 @@ class MainWindow(QWidget):
         else:
             webcam = tr("Starts as soon as the camera's image arrives.")
 
-        current = (color, state, detail, notice, help_text, extra, webcam, on_air)
+        current = (color, state, detail, notice, help_text, extra, webcam, on_air, page)
         if current == self._state:
             return
         self._state = current
@@ -2643,6 +2670,9 @@ class MainWindow(QWidget):
         self.l_state.setText(state)
         self.l_detail.setText(detail)
         self.l_detail.setVisible(bool(detail))
+        if page:
+            self.l_code.setPixmap(code_picture(page))
+        self.l_code.setVisible(bool(page))
         self.l_notice.setText(notice)
         self.l_help.setText(help_text)
         self.l_notice.setVisible(bool(notice))

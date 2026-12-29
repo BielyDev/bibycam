@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later. The page the phone opens to be the camera; see browser_camera.py. -->
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BiByCam</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: #1a1517; color: #f6e9e2; font: 16px/1.4 system-ui, sans-serif; overflow: hidden; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  video.mirror { transform: scaleX(-1); }
+  main { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+         justify-content: center; gap: 16px; padding: 24px; text-align: center; background: #1a1517; }
+  main[hidden], footer[hidden] { display: none; }
+  h1 { font-size: 26px; }
+  p { max-width: 30em; }
+  button { font: inherit; font-weight: 600; color: #2a1712; background: #ff9d6c; border: 0; border-radius: 12px;
+           padding: 14px 26px; }
+  footer { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 12px; align-items: center;
+           justify-content: space-between; background: #000a;
+           padding: 12px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom))
+                    max(16px, env(safe-area-inset-left)); }
+  footer button { padding: 10px 16px; }
+  footer p { text-align: left; font-size: 14px; }
+  small { opacity: .75; }
+</style>
+</head>
+<body>
+<video id="video" autoplay muted playsinline></video>
+<footer id="bar" hidden><p><span id="state"></span><br><small id="keep"></small></p><button id="switch"></button></footer>
+<main id="intro"><h1>BiByCam</h1><p id="text"></p><button id="start"></button></main>
+<script>
+"use strict";
+const T = /*TEXTS*/{};
+const $ = id => document.getElementById(id);
+const base = location.pathname.replace(/\/$/, "");
+const video = $("video"), canvas = document.createElement("canvas"), paint = canvas.getContext("2d", { alpha: false });
+let stream = null, side = "back", wanted = { width: 1920, height: 1080, fps: 30, bitrate: 8e6 };
+let encoder = null, made = "", codec = 0, number = 0, sending = false, needKey = true, lastKey = 0, due = 0;
+let link = null, lock = null, opening = null, connecting = false;
+
+$("text").textContent = T.intro; $("start").textContent = T.start;
+$("switch").textContent = T.switch; $("keep").textContent = T.keep;
+
+function problem(text) { $("text").textContent = text; $("intro").hidden = false; $("bar").hidden = true; }
+function show() { $("state").textContent = sending ? T.live : T.waiting; }
+
+// ---- link with the computer
+
+function pack(kind, data) {
+  const m = new Uint8Array(data.length + 1);
+  m[0] = kind; m.set(data, 1);
+  return m;
+}
+const json = what => pack(0, new TextEncoder().encode(JSON.stringify(what)));
+
+class Socket {
+  constructor() { this.waiting = 0; }
+  open() {
+    return new Promise((done, fail) => {
+      const s = this.socket = new WebSocket(`wss://${location.host}${base}/ws`);
+      s.binaryType = "arraybuffer";
+      const limit = setTimeout(() => s.close(), 5000);
+      s.onopen = () => { clearTimeout(limit); this.alive = true; done(); };
+      s.onmessage = e => obey(JSON.parse(e.data));
+      s.onclose = () => { clearTimeout(limit); const was = this.alive; this.alive = false; was ? lost(this) : fail(new Error("socket")); };
+    });
+  }
+  get late() { return this.socket.bufferedAmount; }
+  send(m) { if (this.alive) this.socket.send(m); }
+  close() { this.socket.close(); }
+}
+
+// Some browsers do not accept a WebSocket with the certificate the person accepted for the page.
+class Requests {
+  constructor() { this.list = []; this.size = 0; this.name = Math.random().toString(36).slice(2) + Date.now().toString(36); }
+  async open() { await this.turn(); this.alive = true; this.loop(); }
+  get late() { return this.size; }
+  send(m) { this.list.push(m); this.size += m.length; if (this.wake) this.wake(); }
+  close() { this.alive = false; }
+  async turn() {
+    const parts = [];
+    let size = 0;
+    for (const m of this.list) {
+      const head = new Uint8Array(4);
+      new DataView(head.buffer).setUint32(0, m.length);
+      parts.push(head, m); size += m.length;
+    }
+    this.list = [];
+    const answer = await fetch(`${base}/send/${this.name}`, { method: "POST", body: new Blob(parts) });
+    this.size -= size;
+    if (!answer.ok) throw new Error("answer");
+    for (const order of await answer.json()) obey(order);
+  }
+  async loop() {
+    try {
+      while (this.alive) {
+        await this.turn();
+        if (!this.list.length) await new Promise(r => { this.wake = r; setTimeout(r, 200); });
+      }
+    } catch { }
+    this.alive = false;
+    lost(this);
+  }
+}
+
+async function connect() {
+  if (connecting || (link && link.alive)) return;
+  connecting = true;
+  let first = !location.search.includes("requests");
+  while (stream) {
+    const next = first ? new Socket() : new Requests();
+    try {
+      await next.open();
+      link = next;
+      break;
+    } catch { first = !first && !location.search.includes("requests"); }
+    if (first) await new Promise(r => setTimeout(r, 1500));
+    else if (location.search.includes("requests")) await new Promise(r => setTimeout(r, 1500));
+  }
+  connecting = false;
+  if (link && link.alive) hello();
+}
+
+function lost(which) {
+  if (which !== link) return;
+  sending = false; link = null; show(); connect();
+}
+
+function hello() {
+  const track = stream && stream.getVideoTracks()[0];
+  if (!track || !link) return;
+  const now = track.getSettings(), can = track.getCapabilities ? track.getCapabilities() : {};
+  const most = (name, other) => (can[name] && can[name].max) || other;
+  link.send(json({ type: "hello", side, width: most("width", 1920), height: most("height", 1080),
+                   fps: Math.round(most("frameRate", now.frameRate || 30)), paused: document.hidden }));
+}
+
+async function obey(order) {
+  if (order.type === "open") {
+    const other = order.side !== side || !stream;
+    side = order.side;
+    wanted = order;
+    try { await openCamera(other); } catch (e) { return refused(e); }
+    number = order.number; made = ""; needKey = true; sending = true;
+    show(); hello();
+  } else if (order.type === "key") needKey = true;
+  else if (order.type === "replaced") { sending = false; show(); }
+}
+
+// ---- camera
+
+async function openCamera(again) {
+  while (opening) await opening.catch(() => { });
+  opening = (async () => {
+    const size = { width: { ideal: wanted.width }, height: { ideal: wanted.height }, frameRate: { ideal: wanted.fps } };
+    if (!again) {
+      try { return await stream.getVideoTracks()[0].applyConstraints(size); } catch { }
+    }
+    if (stream) for (const t of stream.getTracks()) t.stop();  // phones only open one camera at a time
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false, video: { facingMode: { ideal: side === "front" ? "user" : "environment" }, ...size } });
+    stream.getVideoTracks()[0].onended = () => { if (!document.hidden) openCamera(true).catch(refused); };
+    video.srcObject = stream;
+    video.className = side === "front" ? "mirror" : "";
+    await video.play();
+  })();
+  try { await opening; } finally { opening = null; }
+}
+
+function refused(e) {
+  console.error(e);
+  stream = null; sending = false;
+  if (link) link.close();
+  problem(e && e.name === "NotAllowedError" ? T.denied : T.busy);
+}
+
+async function stayAwake() {
+  try { if (!lock || lock.released) lock = await navigator.wakeLock.request("screen"); } catch { }
+}
+
+// ---- compression
+
+const LEVELS = [[1920 * 1088 * 30, "28"], [1920 * 1088 * 60, "2a"], [3840 * 2176 * 30, "33"], [Infinity, "34"]];
+
+async function makeEncoder(width, height) {
+  const level = LEVELS.find(l => width * height * wanted.fps <= l[0])[1];
+  const common = { width, height, bitrate: wanted.bitrate, framerate: wanted.fps, latencyMode: "realtime" };
+  const options = [[0, { ...common, codec: `avc1.42e0${level}`, avc: { format: "annexb" } }],
+                   [0, { ...common, codec: `avc1.6400${level}`, avc: { format: "annexb" } }],
+                   [1, { ...common, codec: "vp8" }], [2, { ...common, codec: "vp09.00.51.08" }]];
+  for (const [n, config] of options) {
+    try { if (!(await VideoEncoder.isConfigSupported(config)).supported) continue; } catch { continue; }
+    if (encoder && encoder.state !== "closed") encoder.close();
+    const mine = number;
+    encoder = new VideoEncoder({
+      output: chunk => {
+        const m = new Uint8Array(chunk.byteLength + 3);
+        m[0] = chunk.type === "key" ? 1 : 2; m[1] = mine; m[2] = n;
+        chunk.copyTo(m.subarray(3));
+        if (link) link.send(m);
+      },
+      error: e => { console.error(e); made = ""; } });
+    encoder.configure(config);
+    codec = n; needKey = true;
+    return;
+  }
+  throw new Error("no codec");
+}
+
+let making = false;
+async function frame() {
+  next();
+  const now = performance.now();
+  if (!sending || !link || making || opening || !video.videoWidth || now < due - 300 / wanted.fps) return;
+  if (link.late > wanted.bitrate / 32) return;  // the network is behind: skip instead of adding delay
+  const width = video.videoWidth & ~1, height = video.videoHeight & ~1;
+  const key = [width, height, number].join();
+  if (key !== made || !encoder || encoder.state !== "configured") {
+    making = true;
+    try { await makeEncoder(width, height); made = key; canvas.width = width; canvas.height = height; }
+    catch (e) { console.error(e); sending = false; problem(T.old); }
+    making = false;
+    return;
+  }
+  if (encoder.encodeQueueSize > 2) return;
+  due = Math.max(due, now - 1000 / wanted.fps) + 1000 / wanted.fps;  // on average, the fps asked for
+  paint.drawImage(video, 0, 0, width, height);  // upright, however the phone is held
+  const image = new VideoFrame(canvas, { timestamp: Math.round(now * 1000) });
+  const whole = needKey || now - lastKey > 3000;
+  if (whole) { needKey = false; lastKey = now; }
+  encoder.encode(image, { keyFrame: whole });
+  image.close();
+}
+function next() {
+  if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(frame);
+  else requestAnimationFrame(frame);
+}
+next();
+setInterval(() => { if (link) link.send(json({ type: "alive", paused: document.hidden })); }, 250);
+
+// ---- buttons
+
+$("start").onclick = async () => {
+  if (!window.VideoEncoder || !window.VideoFrame) return problem(T.old);
+  try { await openCamera(true); } catch (e) { return refused(e); }
+  $("intro").hidden = true; $("bar").hidden = false;
+  show(); stayAwake(); connect();
+};
+$("switch").onclick = async () => {
+  const other = side === "front" ? "back" : "front";
+  if (sending && link) return link.send(json({ type: "switch", side: other }));  // the computer answers with "open"
+  side = other;
+  try { await openCamera(true); } catch (e) { return refused(e); }
+};
+document.addEventListener("visibilitychange", async () => {
+  if (document.hidden || !stream) return;
+  stayAwake();
+  if (stream.getVideoTracks()[0].readyState === "ended") { try { await openCamera(true); } catch (e) { return refused(e); } }
+  needKey = true;
+  connect();
+});
+</script>
+</body>
+</html>

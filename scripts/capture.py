@@ -30,6 +30,7 @@ import i18n
 import legacy
 import paths
 import theme
+from browser_camera import BrowserCamera
 from device import CameraError
 from i18n import tr
 from pc_camera import PcCamera
@@ -71,18 +72,19 @@ DEFAULTS = dict(
 # what a saved profile keeps; flashlight, webcam and connection are left out on purpose
 PROFILE_KEYS = ("camera", "quality", "fps", "rotation", "mirror", "zoom", "effects", "crop", "crop_area",
                 *border.DEFAULTS, *ADJUSTMENTS)
+OWN_CAMERAS = ("pc", "browser")  # connections that do not use the cameras a phone tells by adb
 SOURCE_KEYS = ("camera", "quality", "fps", "zoom")  # these only make sense for one phone or PC
 
 
 def look(cfg):
     """What a profile keeps. The camera, quality, fps and zoom are always the ones of the phone."""
-    source = {**DEFAULTS, **cfg["other_source"]} if cfg["connection"] == "pc" else cfg
+    source = {**DEFAULTS, **cfg["other_source"]} if cfg["connection"] in OWN_CAMERAS else cfg
     return {k: source[k] if k in SOURCE_KEYS else cfg[k] for k in PROFILE_KEYS}
 
 
 def from_look(cfg, values):
     """The opposite: the settings to change to get the values of a profile."""
-    if cfg["connection"] != "pc":
+    if cfg["connection"] not in OWN_CAMERAS:
         return values
     phone = {k: v for k, v in values.items() if k in SOURCE_KEYS}
     return {**{k: v for k, v in values.items() if k not in SOURCE_KEYS},
@@ -91,8 +93,9 @@ def from_look(cfg, values):
 
 def switch_source(cfg, values):
     """Exchange the camera settings when `values` goes from the phone to the PC, or back."""
-    if "connection" not in values or (values["connection"] == "pc") == (cfg["connection"] == "pc"):
-        return values
+    old, new = cfg["connection"], values.get("connection", cfg["connection"])
+    if (old in OWN_CAMERAS) == (new in OWN_CAMERAS):
+        return values if old == new or new not in OWN_CAMERAS else {"camera": "", "zoom": 0, **values}
     return {"camera": "", "fps": "30", "zoom": 0, **cfg["other_source"], **values,
             "other_source": {k: cfg[k] for k in SOURCE_KEYS}}
 
@@ -152,7 +155,7 @@ def validate(saved):
     cfg["crop_area"] = valid_area(cfg["crop_area"])
     cfg["shortcuts"] = hotkeys.validate(cfg["shortcuts"])
     cfg["wifi"] = wifi_address(cfg["wifi"]) or ""
-    if cfg["connection"] not in ("wifi", "pc") or (cfg["connection"] == "wifi" and not cfg["wifi"]):
+    if cfg["connection"] not in ("wifi", *OWN_CAMERAS) or (cfg["connection"] == "wifi" and not cfg["wifi"]):
         cfg["connection"] = "usb"
     other = {k: v for k, v in cfg["other_source"].items() if k in SOURCE_KEYS and type(v) is type(DEFAULTS[k])}
     if "fps" in other:
@@ -731,9 +734,11 @@ class Engine:
         self.due = max(self.due, now - self.interval) + self.interval if self.interval else 0.0
         return True
 
-    def _capture_pc(self):
-        source = self.phone = PcCamera()
+    def _capture_from(self, source):
+        self.phone = source
         device = source.detect(self.cfg["camera"])
+        if self.stopping.is_set():
+            return
         cfg = devices.adapt(self.cfg, device)
         self.camera = device.camera(cfg["camera"])
         self.device = device
@@ -782,7 +787,9 @@ class Engine:
     def _run(self):
         try:
             if self.cfg["connection"] == "pc" and not self.options:
-                self._capture_pc()
+                self._capture_from(PcCamera())
+            elif self.cfg["connection"] == "browser" and not self.options:
+                self._capture_from(BrowserCamera(self.cfg["wifi_mbps"]))
             else:
                 self._capture_phone()
         except Exception as e:

@@ -18,7 +18,7 @@ import paths
 NAME = "BiByCam"
 ROOT = paths.APP
 VERSION = re.search(r'^VERSION = "(.+)"', (ROOT / "scripts/bibycam.py").read_text("utf-8"), re.M)[1]
-DATA = ("shaders", "languages", "models", "images")
+DATA = ("shaders", "languages", "models", "images", "web")
 SCRCPY = ("adb.exe", "AdbWinApi.dll", "AdbWinUsbApi.dll", "scrcpy-server")
 LIBRARIES = ("av", "numpy", "opencv-python-headless", "moderngl", "glcontext", "PySide6-Essentials", "shiboken6",
              "pyinstaller")

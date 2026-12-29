@@ -5,6 +5,8 @@ config.json
 profiles.json
 devices.json
 pc_cameras.json
+browser.pem
+browser.txt
 *.old.json
 *.broken.json
 *.tmp

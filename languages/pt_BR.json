@@ -399,5 +399,21 @@
   "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "Quando o computador está sobrecarregado, reduz o detalhe da busca do rosto e depois os fps, em vez de engasgar.",
   "light mode": "modo leve",
   "The limit of this camera in this quality is {n} fps.": "O limite desta câmera nesta qualidade é {n} fps.",
-  "Another": "Outro"
+  "Another": "Outro",
+  "Waiting for the phone": "Esperando o celular",
+  "Scan with the phone's camera": "Leia com a câmera do celular",
+  "Both must be on the same network. The browser will warn about the connection: choose to continue, because the page comes from this computer.": "Os dois precisam estar na mesma rede. O navegador vai dar um aviso sobre a conexão: escolha continuar, porque a página vem deste computador.",
+  "This computer is not connected to a network.": "Este computador não está conectado a uma rede.",
+  "Could not open the page for the phone.": "Não foi possível abrir a página para o celular.",
+  "Use this phone as the camera of BiByCam.": "Use este celular como a câmera do BiByCam.",
+  "Start the camera": "Ligar a câmera",
+  "Switch camera": "Trocar câmera",
+  "Sending the image to the computer": "Enviando a imagem para o computador",
+  "Waiting for BiByCam on the computer...": "Esperando o BiByCam no computador...",
+  "Keep this page open and the screen on.": "Mantenha esta página aberta e a tela ligada.",
+  "Allow the camera in the browser to continue.": "Permita a câmera no navegador para continuar.",
+  "This browser cannot send video. Update it, or use another one.": "Este navegador não consegue enviar vídeo. Atualize-o ou use outro.",
+  "Could not open the camera. Close other apps that may be using it.": "Não foi possível abrir a câmera. Feche outros apps que possam estar usando ela.",
+  "Rear": "Traseira",
+  "A phone through its browser, without any setup (experimental)": "Um celular pelo navegador, sem configurar nada (experimental)"
 }
