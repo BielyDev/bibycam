@@ -2,7 +2,7 @@
 """Find the hair, used by the hair effects.
 
 Like the face, runs a MediaPipe model directly in OpenCV. It is too slow to run on every frame, so it
-works in its own thread, and the last mask follows the face in between.
+works in its own thread at the pace chosen in the settings, and the last mask follows the face in between.
 """
 import threading
 import time
@@ -15,6 +15,7 @@ from face import OVAL
 
 MODEL = paths.APP / "models" / "hair_segmenter.tflite"
 SIDE = 512  # of the square the model reads
+PACE = {"light": 0.25, "balanced": 0.1, "best": 0.0}  # seconds between two searches, at least
 
 
 def _to_square(points):
@@ -36,6 +37,8 @@ class HairTracker:
         self._mask = None  # in the square around the head, from 0 to 255
         self._seen = 0.0  # when the last mask was made
         self._crop = None  # next square to read
+        self.pace = PACE["balanced"]
+        self._asked = 0.0  # when the last search started
         self._wake = threading.Event()
         self._thread = None
         self._closing = False
@@ -49,7 +52,9 @@ class HairTracker:
             self._thread = threading.Thread(target=self._run, daemon=True)
             self._thread.start()
         matrix = _to_square(points)
-        if self._crop is None:
+        now = time.monotonic()
+        if self._crop is None and now - self._asked >= self.pace - 0.01:  # the frames do not arrive exactly on time
+            self._asked = now
             self._crop = self._cut(img, matrix)
             self._wake.set()
         mask = self._mask

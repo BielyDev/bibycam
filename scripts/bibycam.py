@@ -173,10 +173,15 @@ class Video(QWidget):
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawRoundedRect(QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5), self.radius, self.radius)
 
+    def room(self):
+        """Largest size the image can have here, in pixels of the screen."""
+        dpr = self.devicePixelRatioF()
+        return self.width() * dpr, max(self.height() - 2 * self.margin, 40) * dpr
+
     def _paint_frame(self, p):
         img, dpr = self.frame, self.devicePixelRatioF()
         h, w = img.shape[:2]
-        lw, lh = self.width() * dpr, max(self.height() - 2 * self.margin, 40) * dpr
+        lw, lh = self.room()
         scale = min(lw / w, lh / h)
         nw, nh = max(1, round(w * scale)), max(1, round(h * scale))
         if (nw, nh) != (w, h):
@@ -880,6 +885,15 @@ class SettingsDialog(QDialog):
         self._group(tr("WINDOW"))
         self.i_start = self._switch(tr("Start the camera when the app opens"), "start_camera")
         self.i_top = self._switch(tr("Keep the window on top"), "on_top", main.keep_on_top)
+        self._group(tr("PERFORMANCE"))
+        self.c_hair = self._picker(
+            tr("Hair effects"), "hair_search",
+            (("light", tr("Economical")), ("balanced", tr("Balanced")), ("best", tr("Best"))), lambda: None,
+            tr("How often the hair is looked for. Best follows fast movement, but uses more of the processor."))
+        self.i_light = self._switch(
+            tr("Automatic light mode"), "light_mode", detail=tr(
+                "When the computer is overloaded, lowers the detail of the face search and then the fps, "
+                "instead of stuttering."))
 
         self._page("keyboard", tr("Shortcuts"),
                    tr("They work even with another program in front, such as a game or a call.") if WINDOWS else
@@ -930,7 +944,7 @@ class SettingsDialog(QDialog):
         self.b_pages.button(page).click()
         self.setFixedWidth(760)
         # small screens get a scroll bar; 60: title bar and a margin
-        self.resize(760, min(560, main.screen().availableGeometry().height() - 60))
+        self.resize(760, min(590, main.screen().availableGeometry().height() - 60))
         paint_title_bar(self)
 
     def _then(self, function):
@@ -1029,11 +1043,11 @@ class SettingsDialog(QDialog):
         self.main.build()
         self.done(self.REOPEN)
 
-    def _switch(self, text, key, apply=None):
+    def _switch(self, text, key, apply=None, detail=""):
         s = Switch()
         s.setChecked(self.main.cfg[key])
         s.clicked.connect(lambda on: (self.main.change(key, on), apply and apply(on)))
-        self._row(text, s)
+        self._row(text, s, detail)
         return s
 
     def _button(self, text, action, function, detail=""):
@@ -2411,22 +2425,32 @@ class MainWindow(QWidget):
         editing = self.video.editor.isVisible()
         if m:
             m.keep_whole = editing
+        shown = {name: v for name, v in (("video", self.video), ("clean", self.clean_window))
+                 if v.isVisible() and not v.window().isMinimized()}
+        # the graphics card makes each image in the size it is shown, and none for a hidden window
+        self.output.views = {name: v.room() for name, v in shown.items()}
+        if self.output.photo is not None:
+            photo, self.output.photo = self.output.photo, None
+            self.save_photo(photo)
         if m and m.number != self.seen:
             self.seen = m.number
-            for v in (self.video, self.clean_window):
-                if v.isVisible() and not v.window().isMinimized():
-                    whole = m.whole if editing and v is self.video else None
-                    v.display(m.frame if whole is None else whole)
+            for name, v in shown.items():
+                whole = m.whole if editing and v is self.video else None
+                img = m.views.get(name) if whole is None else whole
+                if img is not None:
+                    v.display(img)
         self.show_state()
         self.show_capture()
 
     # ---- photo and video
 
     def take_photo(self):
-        if not self.on_air or self.on_air.frame is None:
-            return
+        if self.on_air:
+            self.output.ask_photo()  # it comes in full size with the next image; see tick()
+
+    def save_photo(self, img):
         try:
-            path = save_photo(self.on_air.frame, media_folder("Pictures"))
+            path = save_photo(img, media_folder("Pictures"))
         except OSError as e:
             self.message(tr("Could not save the photo: {error}").format(error=e))
             return
@@ -2522,6 +2546,8 @@ class MainWindow(QWidget):
         else:
             color, state = C.green, tr("On air")
             detail = f"{m.output[0]}×{m.output[1]}" + (f" • {m.fps} fps" if m.fps else "")
+            if self.output.workload.level:
+                detail += " • " + tr("light mode")
         on_air = self.webcam.state == "active"
         if not self.cfg["webcam"]:
             webcam = tr("Off. Turn it on to use the image in Discord, Zoom, etc.")

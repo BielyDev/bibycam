@@ -388,5 +388,14 @@
   "Connect a camera to the computer and try again.": "Conecte uma câmera ao computador e tente de novo.",
   "Close other programs that may be using it, or connect it again.": "Feche outros programas que possam estar usando a câmera ou conecte de novo.",
   "The camera was disconnected.": "A câmera foi desconectada.",
-  "The camera stopped sending images.": "A câmera parou de enviar imagens."
+  "The camera stopped sending images.": "A câmera parou de enviar imagens.",
+  "PERFORMANCE": "DESEMPENHO",
+  "Hair effects": "Efeitos de cabelo",
+  "Economical": "Econômico",
+  "Balanced": "Equilibrado",
+  "Best": "Melhor",
+  "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "Com que frequência o cabelo é procurado. Melhor acompanha movimentos rápidos, mas usa mais o processador.",
+  "Automatic light mode": "Modo leve automático",
+  "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "Quando o computador está sobrecarregado, reduz o detalhe da busca do rosto e depois os fps, em vez de engasgar.",
+  "light mode": "modo leve"
 }

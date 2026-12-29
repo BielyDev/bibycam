@@ -389,5 +389,14 @@
   "Number of stitches": "바늘땀 수",
   "Size of the stitches": "바늘땀 크기",
   "Height": "높이",
-  "Red skin": "피부 붉은기"
+  "Red skin": "피부 붉은기",
+  "PERFORMANCE": "성능",
+  "Hair effects": "머리카락 효과",
+  "Economical": "절약",
+  "Balanced": "균형",
+  "Best": "최고",
+  "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "머리카락을 찾는 빈도입니다. 최고는 빠른 움직임도 따라가지만 프로세서를 더 많이 사용합니다.",
+  "Automatic light mode": "자동 경량 모드",
+  "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "컴퓨터에 과부하가 걸리면 끊기는 대신 얼굴 검색의 세밀함을 낮추고, 그다음 fps를 낮춥니다.",
+  "light mode": "경량 모드"
 }

@@ -99,9 +99,13 @@ class LinuxWebcam:
         except OSError:
             pass  # newer versions start by themselves on the first write
 
-    def send(self, bgr):
-        """Take a BGR image of the agreed size."""
-        data = memoryview(np.ascontiguousarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2YUV_YUY2))).cast("B")
+    def send(self, img):
+        """Take a BGR or NV12 image of the agreed size."""
+        if img.ndim == 2:  # the colors of each row of NV12 are used in two rows
+            img = cv2.merge([img[:self.height], np.repeat(img[self.height:], 2, axis=0)])
+        else:
+            img = cv2.cvtColor(img, cv2.COLOR_BGR2YUV_YUY2)
+        data = memoryview(np.ascontiguousarray(img)).cast("B")
         try:
             os.write(self._file, data)
         except OSError as e:

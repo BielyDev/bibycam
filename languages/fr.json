@@ -388,5 +388,14 @@
   "Number of stitches": "Nombre de points de suture",
   "Size of the stitches": "Taille des points",
   "Height": "Hauteur",
-  "Red skin": "Peau rougie"
+  "Red skin": "Peau rougie",
+  "PERFORMANCE": "PERFORMANCES",
+  "Hair effects": "Effets de cheveux",
+  "Economical": "Économique",
+  "Balanced": "Équilibré",
+  "Best": "Meilleur",
+  "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "Fréquence de recherche des cheveux. Meilleur suit les mouvements rapides, mais utilise davantage le processeur.",
+  "Automatic light mode": "Mode léger automatique",
+  "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "Quand l'ordinateur est surchargé, réduit le détail de la recherche du visage puis les fps, au lieu de saccader.",
+  "light mode": "mode léger"
 }

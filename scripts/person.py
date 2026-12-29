@@ -48,8 +48,8 @@ class PersonFinder:
         self._owed = 0.0  # time still to be spread over the next frames
         self._seen, self._shape = 0.0, None
 
-    def find(self, img):
-        """The values of _edges() for this image. None if the model does not work."""
+    def find(self, img, size=None):
+        """The values of _edges() for this image, or for one of this size. None if the model does not work."""
         if self.error:
             return None
         try:
@@ -57,7 +57,7 @@ class PersonFinder:
             if self._mask is None or img.shape != self._shape or now - self._seen > 0.4:
                 self._mask, self._owed = None, 0.0
             self._shape = img.shape
-            small = cv2.resize(img, edge_size(img.shape[1], img.shape[0]), interpolation=cv2.INTER_AREA)
+            small = cv2.resize(img, edge_size(*(size or img.shape[1::-1])), interpolation=cv2.INTER_AREA)
             self._owed -= BUDGET
             if self._mask is None or self._owed <= 0:
                 self._read(small)

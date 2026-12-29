@@ -84,20 +84,23 @@ class ObsWebcam:
         self._header.state = STARTING
         self._i420 = np.empty((height * 3 // 2, width), np.uint8)
 
-    def send(self, bgr):
-        """Take a BGR image of the agreed size."""
+    def send(self, img):
+        """Take a BGR or NV12 image of the agreed size."""
         width, height = self.width, self.height
-        i420 = cv2.cvtColor(bgr, cv2.COLOR_BGR2YUV_I420, dst=self._i420).reshape(-1)
         y, quarter = width * height, width * height // 4
         next_index = (self._header.write_index + 1) & 0xFFFFFFFF
         self._header.write_index = next_index
         slot = self._base + self._header.offsets[next_index % 3]
         ctypes.c_uint64.from_address(slot).value = time.perf_counter_ns()
         target = np.ctypeslib.as_array((ctypes.c_uint8 * (y * 3 // 2)).from_address(slot + _FRAME_HEADER))
-        target[:y] = i420[:y]
-        middle = height // 2, width // 2  # interleave the two color planes
-        cv2.merge([i420[y:y + quarter].reshape(middle), i420[y + quarter:].reshape(middle)],
-                  target[y:].reshape(*middle, 2))
+        if img.ndim == 2:
+            target[:] = img.reshape(-1)
+        else:
+            i420 = cv2.cvtColor(img, cv2.COLOR_BGR2YUV_I420, dst=self._i420).reshape(-1)
+            target[:y] = i420[:y]
+            middle = height // 2, width // 2  # interleave the two color planes
+            cv2.merge([i420[y:y + quarter].reshape(middle), i420[y + quarter:].reshape(middle)],
+                      target[y:].reshape(*middle, 2))
         self._header.read_index = next_index
         self._header.state = READY
 

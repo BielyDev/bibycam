@@ -388,5 +388,14 @@
   "Number of stitches": "Количество стежков",
   "Size of the stitches": "Размер стежков",
   "Height": "Высота",
-  "Red skin": "Покраснение кожи"
+  "Red skin": "Покраснение кожи",
+  "PERFORMANCE": "ПРОИЗВОДИТЕЛЬНОСТЬ",
+  "Hair effects": "Эффекты волос",
+  "Economical": "Экономно",
+  "Balanced": "Сбалансированно",
+  "Best": "Лучше всего",
+  "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "Как часто ищутся волосы. «Лучше всего» успевает за быстрыми движениями, но сильнее нагружает процессор.",
+  "Automatic light mode": "Автоматический лёгкий режим",
+  "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "Когда компьютер перегружен, сначала снижает детальность поиска лица, а затем fps, чтобы не было рывков.",
+  "light mode": "лёгкий режим"
 }

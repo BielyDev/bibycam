@@ -119,6 +119,15 @@ Choose them in **Settings** > **Shortcuts**: turn the camera on or off, virtual 
 
 On Windows they work with any program in front, and while BiByCam is open no other program receives those keys. On Linux they only work while the BiByCam window is in front.
 
+## Performance
+
+The adjustments, effects and border are made by the graphics card, and BiByCam only makes the images that are being used: with the window minimized, there is no preview to make. Face, hair and background effects are the heaviest, because they need the processor.
+
+In **Settings** > **General** > **Performance**:
+
+- **Hair effects**: how often the hair is looked for. **Economical** uses less of the processor, and **Best** follows fast movement.
+- **Automatic light mode**: when the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering, and goes back when there is room. It comes turned off.
+
 ## Folders of effects
 
 In **EFFECTS**, **+** > **New folder** groups effects of the list. A folder can be closed, moved, renamed and turned on or off as a whole. Drag an effect by its name to change its order, or to put it in a folder or take it out; folders can be dragged too. The three-dot menu does the same. Effects are drawn from top to bottom, so moving one to a folder may change the result.
@@ -206,7 +215,7 @@ On Linux, install scrcpy and open `BiByCam.sh`.
 In `scripts/`:
 
 - `bibycam.py`: interface
-- `capture.py`: phone connection, decoding, image adjustments and virtual webcam
+- `capture.py`: phone connection, decoding and virtual webcam
 - `device.py`: detection of each phone's cameras
 - `pc_camera.py`: cameras connected to the computer
 - `effects.py`: reads and runs the shaders
@@ -221,7 +230,9 @@ In `scripts/`:
 - `linux_webcam.py`: sends images to the virtual webcam of v4l2loopback, on Linux
 - `webcam_errors.py`: problems shared by both virtual webcams
 - `system.py`: other differences between Windows and Linux
+- `picture.py`: a frame of the camera and the adjustments to apply to it
 - `recorder.py`: photos and video recording
+- `workload.py`: measures whether the computer keeps up, for the light mode
 - `theme.py`: colors and styles of each theme
 - `i18n.py`: interface languages
 - `legacy.py`: converts settings from older versions

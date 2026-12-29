@@ -388,5 +388,14 @@
   "Number of stitches": "Número de puntos",
   "Size of the stitches": "Tamaño de los puntos",
   "Height": "Altura",
-  "Red skin": "Piel enrojecida"
+  "Red skin": "Piel enrojecida",
+  "PERFORMANCE": "RENDIMIENTO",
+  "Hair effects": "Efectos de cabello",
+  "Economical": "Económico",
+  "Balanced": "Equilibrado",
+  "Best": "Mejor",
+  "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "Con qué frecuencia se busca el cabello. Mejor sigue los movimientos rápidos, pero usa más el procesador.",
+  "Automatic light mode": "Modo ligero automático",
+  "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "Cuando el ordenador está sobrecargado, reduce el detalle de la búsqueda de la cara y después los fps, en lugar de dar tirones.",
+  "light mode": "modo ligero"
 }

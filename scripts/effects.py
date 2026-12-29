@@ -9,12 +9,13 @@ Lines like these become controls in the panel:
     uniform vec3 tint; // Color = #ff8800
 """
 import itertools
+import math
 import re
 import sys
 import threading
 import time
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
@@ -34,6 +35,7 @@ USER_FOLDER = None  # effects of the person using the app, kept outside of it
 # menu order, always from the most technical to the silliest; shaders may use any other name
 CATEGORIES = ("Enhance", "Colors", "Light and Lens", "Face", "Retro", "Fun", "Funny Face")
 OTHER = "Other"
+SEARCH_SIZE, LIGHT_SEARCH_SIZE = 720, 480  # shorter side of the image where faces are looked for
 BORDER = "border/"  # start of the names of the shaders that animate the border
 # what a shader receives when there is no face
 NO_FACE = {"iFacePresence": 0.0, "iFaceWidth": 0.0, "iFaceCenter": (0.0,) * 3, "iEyes": (0.0,) * 4,
@@ -51,6 +53,62 @@ uniform sampler2D source;
 in vec2 uv;
 out vec4 color;
 void main() { color = vec4(texture(source, vec2(uv.x, 1.0 - uv.y)).bgr, 1.0); }"""
+# The frame as the camera sent it becomes the adjusted image; see picture.py.
+START_SHADER = """#version 330
+uniform sampler2D light, colors, curve;
+uniform mat3 to_rgb, saturation;
+uniform vec3 shift;
+uniform vec2 corner, across, down;  // the part of the frame to use
+uniform vec2 pixel_across, pixel_down;  // one pixel of the result, in the frame
+uniform bool smaller;
+in vec2 uv;
+out vec4 color;
+vec3 yuv(vec2 at) { return vec3(texture(light, at).r, texture(colors, at).rg); }
+void main() {
+    vec2 at = corner + across * uv.x + down * (1.0 - uv.y);
+    vec3 c = yuv(at);
+    if (smaller) {
+        vec2 a = pixel_across * 0.25, b = pixel_down * 0.25;
+        c = (yuv(at + a + b) + yuv(at + a - b) + yuv(at - a + b) + yuv(at - a - b)) * 0.25;
+    }
+    c = clamp(to_rgb * c + shift, 0.0, 1.0) * (255.0 / 256.0) + 0.5 / 256.0;
+    c = vec3(texture(curve, vec2(c.r, 0.5)).r, texture(curve, vec2(c.g, 0.5)).g, texture(curve, vec2(c.b, 0.5)).b);
+    color = vec4(clamp(saturation * c, 0.0, 1.0), 1.0);
+}
+"""
+# The format of the virtual webcam: the light, and below it the colors in half the size.
+NV12_SHADER = """#version 330
+uniform sampler2D image;
+uniform ivec2 size;
+out vec4 color;
+void main() {
+    ivec2 at = ivec2(gl_FragCoord.xy);
+    if (at.y < size.y) {
+        vec3 c = texelFetch(image, ivec2(at.x, size.y - 1 - at.y), 0).rgb;
+        color = vec4(dot(clamp(c, 0.0, 1.0), vec3(65.481, 128.553, 24.966) / 255.0) + 16.0 / 255.0);
+    } else {
+        vec2 middle = vec2(at.x / 2 * 2 + 1, size.y - (at.y - size.y) * 2 - 1);  // between four pixels
+        vec3 c = clamp(texture(image, middle / vec2(size)).rgb, 0.0, 1.0);
+        vec3 weights = at.x % 2 == 0 ? vec3(-37.797, -74.203, 112.0) : vec3(112.0, -93.786, -18.214);
+        color = vec4(dot(c, weights / 255.0) + 128.0 / 255.0);
+    }
+}
+"""
+# The image in the size of a window: the average of the pixels that become one.
+VIEW_SHADER = """#version 330
+uniform sampler2D image;
+uniform vec2 pixel;  // of the result, in the image
+uniform int taps;
+in vec2 uv;
+out vec4 color;
+void main() {
+    vec3 sum = vec3(0.0);
+    for (int y = 0; y < taps; y++)
+        for (int x = 0; x < taps; x++)
+            sum += texture(image, vec2(uv.x, 1.0 - uv.y) + ((vec2(x, y) + 0.5) / float(taps) - 0.5) * pixel).rgb;
+    color = vec4((sum / float(taps * taps)).bgr, 1.0);
+}
+"""
 LAYER_SHADER = """#version 330
 uniform sampler2D image, layer;
 in vec2 uv;
@@ -60,15 +118,15 @@ void main() {
     color = vec4(texture(image, uv).rgb * border.a + border.rgb, 1.0);
 }
 """
-# Fits the mask of the people to the edges of the image; see person.py. Both have their first row on top.
+# Fits the mask of the people to the edges of the image; see person.py. The mask has its first row on top.
 PERSON_SHADER = """#version 330
 uniform sampler2D source;
 uniform sampler2D edges;
 in vec2 uv;
 out vec4 color;
 void main() {
-    vec2 at = vec2(uv.x, 1.0 - uv.y), edge = texture(edges, at).rg;
-    color = vec4(clamp(dot(texture(source, at).bgr, vec3(0.299, 0.587, 0.114)) * edge.x + edge.y, 0.0, 1.0));
+    vec2 edge = texture(edges, vec2(uv.x, 1.0 - uv.y)).rg;
+    color = vec4(clamp(dot(texture(source, uv).rgb, vec3(0.299, 0.587, 0.114)) * edge.x + edge.y, 0.0, 1.0));
 }"""
 # Draws the face mesh with its flat position as the color.
 MESH_VERTEX_SHADER = """#version 330
@@ -379,8 +437,27 @@ def _summarize(error, code):
     return text[:200]
 
 
+@dataclass(frozen=True)
+class Wants:
+    """What is needed of an image: reading it back from the graphics card is the slowest part."""
+    video: bool = False  # for the virtual webcam and the recording
+    views: dict = field(default_factory=dict)  # name -> largest size, in pixels
+    photo: bool = False  # in full size
+
+    @property
+    def anything(self):
+        return self.video or bool(self.views) or self.photo
+
+
+@dataclass
+class Done:
+    video: object = None  # NV12, or BGR when made by the processor
+    views: dict = field(default_factory=dict)  # BGR
+    photo: object = None  # BGR
+
+
 class Renderer:
-    """Apply the effects in sequence. Must be created, used and closed in the same thread."""
+    """Apply the adjustments, the effects in sequence and the border. Must be created, used and closed in the same thread."""
 
     def __init__(self):
         self.errors = {}  # file -> message ("" applies to all)
@@ -391,6 +468,8 @@ class Renderer:
         self.started = self.before = time.monotonic()
         self.frame_count = 0
         self.check_at = 0.0
+        self.planes, self.video, self.view_targets = [], None, {}
+        self.search_size = SEARCH_SIZE
         self.border_layer = None  # (what it was made for, texture)
         self.border_map = None  # (what it was made for, texture, length)
         self.face = FaceTracker()
@@ -416,48 +495,59 @@ class Renderer:
     def _uses_face(self, file):
         return self._uses(file, "iFace", "iFaceMap", "iHair", *NO_FACE)
 
-    def find_face(self, img, items):
-        """(mask, shader values) for apply(). May run in another thread, ahead of the frame being drawn."""
+    def look_for_face(self, picture, items):
+        """find_face() for a Picture. The processor only makes the image if an effect needs it."""
+        if not any(self._uses_face(e["file"]) or self._uses(e["file"], "iPerson") for e in items if e["enabled"]):
+            return None, {}
+        return self.find_face(picture.bgr(self.search_size), items, picture.size)
+
+    def find_face(self, img, items, size=None):
+        """(mask, shader values) for drawing. May run in another thread, ahead of the frame being drawn.
+
+        size: of the image that will be drawn, if this one is a smaller copy."""
+        size = size or img.shape[1::-1]
         active = [e["file"] for e in items if e["enabled"]]
         files = [f for f in active if self._uses_face(f)]
         person = {}
         if any(self._uses(f, "iPerson") for f in active):
             with self.face_lock:
-                person = {"person edges": self.person.find(img)}
+                person = {"person edges": self.person.find(img, size)}
         if not files:
             return None, person
         with self.face_lock:
-            mask, values = self.face.find(img, draw=any("iFace" in self.programs[f][1] for f in files))
+            mask, values = self.face.find(img, any("iFace" in self.programs[f][1] for f in files), size)
             if values and any("iHair" in self.programs[f][1] for f in files):
-                hair = self.hair.find(img, self.face.points, mask_size(img.shape[1], img.shape[0]))
+                hair = self.hair.find(img, self.face.points, mask_size(*size))
                 if hair is not None:
                     values["hair"] = cv2.convertScaleAbs(hair, alpha=values["iFacePresence"])
             return mask, {**values, **person}
 
     def apply(self, img, items, face=None):
-        """Apply the effects. Without the result of find_face(), look for the face here."""
+        """Only the effects, on a BGR image."""
         active_effects = [(i, e) for i, e in enumerate(items) if e["enabled"]]
         if not active_effects or (self.ctx is None and "" in self.errors):
             return img
         try:
-            return self._render(img, active_effects, face)
+            return self._render(img, active_effects, face, None, None, Wants(photo=True)).photo
         except Exception as e:
             self._give_up(e)
             return img
 
-    def draw(self, img, cfg, face, painter):
-        """Effects and border. An animated border is painted here too, so the image makes a single trip."""
-        if not cfg["border_effect"] or cfg["border"] == "none" or (self.ctx is None and "" in self.errors):
-            return painter.apply(self.apply(img, cfg["effects"], face), cfg)
-        try:
-            active_effects = [(i, e) for i, e in enumerate(cfg["effects"]) if e["enabled"]]
-            return self._render(img, active_effects, face, cfg, painter)
-        except Exception as e:
-            self._give_up(e)
-            return painter.apply(img, cfg)
+    def draw(self, picture, cfg, face, painter, wants):
+        """Adjustments, effects and border, all in a single trip to the graphics card."""
+        if not wants.anything:
+            return Done()
+        if self.ctx or "" not in self.errors:
+            try:
+                active_effects = [(i, e) for i, e in enumerate(cfg["effects"]) if e["enabled"]]
+                return self._render(picture, active_effects, face, cfg, painter, wants)
+            except Exception as e:
+                self._give_up(e)
+        img = painter.apply(picture.bgr(), cfg)  # without effects, but the camera goes on
+        return Done(img, dict.fromkeys(wants.views, img), img)
 
-    def _draw_border(self, source, turn, prog, vao, cfg, painter, now):
-        """Paint the border over the image and animate it. Returns the final texture."""
+    def _draw_border(self, source, turn, cfg, painter, check, now):
+        """Paint the border over the image, and animate it. Returns the final texture."""
         width, height = self.size
         key = painter.update(width, height, cfg)
         if not self.border_layer or self.border_layer[0] != key:
@@ -468,6 +558,13 @@ class Renderer:
                 texture = self.border_layer[1]
             texture.write(np.ascontiguousarray(painter.layer(cfg)[::-1]))
             self.border_layer = key, texture
+        source.use(0)
+        self.border_layer[1].use(6)
+        self.swap[turn][1].use()
+        self.layer_vao.render(moderngl.TRIANGLES, 3)
+        prog, vao = self._program(BORDER + cfg["border_effect"], check) if cfg["border_effect"] else (None, None)
+        if not prog:
+            return self.swap[turn][0]
         key = width, height, border.shape_of(cfg), cfg["border_radius"]
         if not self.border_map or self.border_map[0] != key:
             values, length = border.around(width, height, cfg)
@@ -476,10 +573,6 @@ class Renderer:
             texture = self.ctx.texture(values.shape[1::-1], 4, values[::-1].astype(np.float16).tobytes(), dtype="f2")
             texture.repeat_x = texture.repeat_y = False
             self.border_map = key, texture, length
-        source.use(0)
-        self.border_layer[1].use(6)
-        self.swap[turn][1].use()
-        self.layer_vao.render(moderngl.TRIANGLES, 3)
         effect, shader = {"values": cfg["border_values"]}, self.programs[BORDER + cfg["border_effect"]][0]
         values = {c.name: value(effect, c) for c in shader.controls} if shader else {}
         values.update({"iResolution": (width, height, 1.0), "iTime": now - self.started, "iChannel0": 0, "iBorder": 6,
@@ -501,6 +594,92 @@ class Renderer:
         self.final[1].read_into(self.buffer, components=4, alignment=1)
         return cv2.cvtColor(self.buffer, cv2.COLOR_BGRA2BGR)
 
+    def _read_video(self, texture):
+        width, height = self.size
+        if not self.video:
+            t = self.ctx.texture((width, height * 3 // 2), 1)
+            self.video = t, self.ctx.framebuffer([t])
+        texture.use(0)
+        self.video[1].use()
+        self.nv12_program["size"].value = self.size
+        self.nv12_vao.render(moderngl.TRIANGLES, 3)
+        img = np.empty((height * 3 // 2, width), np.uint8)  # others keep it: never the same one
+        self.video[1].read_into(img, components=1, alignment=1)
+        return img
+
+    def _read_view(self, texture, name, room):
+        width, height = self.size
+        scale = min(room[0] / width, room[1] / height, 1.0)
+        if scale == 1.0:
+            return None  # the whole image
+        size = max(round(width * scale), 1), max(round(height * scale), 1)
+        if name not in self.view_targets or self.view_targets[name][0].size != size:
+            self._release_view(name)
+            t = self.ctx.texture(size, 4)
+            self.view_targets[name] = t, self.ctx.framebuffer([t]), np.empty((size[1], size[0], 4), np.uint8)
+        _, target, buffer = self.view_targets[name]
+        texture.use(0)
+        target.use()
+        self.view_program["pixel"].value = 1 / size[0], 1 / size[1]
+        self.view_program["taps"].value = min(math.ceil(1 / scale / 1.5), 4)
+        self.view_vao.render(moderngl.TRIANGLES, 3)
+        target.read_into(buffer, components=4, alignment=1)
+        return cv2.cvtColor(buffer, cv2.COLOR_BGRA2BGR)
+
+    def _release_view(self, name):
+        for part in self.view_targets.pop(name, ())[1::-1]:
+            part.release()
+
+    def _finish(self, texture, wants):
+        done = Done(self._read_video(texture) if wants.video else None)
+        for name, room in wants.views.items():
+            done.views[name] = self._read_view(texture, name, room)
+        for name in set(self.view_targets) - set(wants.views):
+            self._release_view(name)
+        if wants.photo or any(img is None for img in done.views.values()):
+            img = self._read(texture)
+            done.photo = img if wants.photo else None
+            done.views = {name: img if view is None else view for name, view in done.views.items()}
+        return done
+
+    def _start(self, source):
+        """Put the image in the first texture: a Picture, or a finished BGR image."""
+        planes = None if isinstance(source, np.ndarray) else source.planes()
+        if planes is None:
+            self.input_texture.write(source if isinstance(source, np.ndarray) else source.bgr())
+            self.input_texture.use(0)
+            self.swap[0][1].use()
+            self.vao_copia.render(moderngl.TRIANGLES, 3)
+            return
+        sizes = [p.shape[1::-1] for p in planes]
+        if not self.planes or [t.size for t in self.planes] != sizes:
+            for t in self.planes:
+                t.release()
+            self.planes = [self.ctx.texture(size, n, alignment=1) for size, n in zip(sizes, (1, 2))]
+            for t in self.planes:
+                t.repeat_x = t.repeat_y = False
+        for unit, (t, p) in enumerate(zip(self.planes, planes)):
+            t.write(p)
+            t.use(unit)
+        table, saturation = source.adjustment
+        if self.curve_of is not table:
+            self.curve.write(np.ascontiguousarray(table[..., ::-1]))
+            self.curve_of = table
+        self.curve.use(2)
+        prog = self.start_program
+        matrix, shift = source.matrix()
+        corner, across, down = source.place()
+        pixel_across, pixel_down = across / self.size[0], down / self.size[1]
+        frame = np.array(sizes[0])
+        values = {"to_rgb": matrix.T.ravel(), "saturation": saturation[::-1, ::-1].T.ravel(), "shift": shift,
+                  "corner": corner, "across": across, "down": down,
+                  "pixel_across": pixel_across, "pixel_down": pixel_down}
+        for name, v in values.items():
+            prog[name].value = tuple(map(float, v))
+        prog["smaller"].value = bool(np.abs((np.abs(pixel_across) + np.abs(pixel_down)) * frame).max() > 1.05)
+        self.swap[0][1].use()
+        self.start_vao.render(moderngl.TRIANGLES, 3)
+
     def _open(self):
         self.ctx = None
         if sys.platform != "win32":
@@ -513,6 +692,17 @@ class Renderer:
         self.vao_copia = self.ctx.vertex_array(self.copy_program, [])
         self.person_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=PERSON_SHADER)
         self.person_program["edges"].value = 1
+        self.start_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=START_SHADER)
+        for unit, name in enumerate(("light", "colors", "curve")):
+            self.start_program[name].value = unit
+        self.start_vao = self.ctx.vertex_array(self.start_program, [])
+        self.nv12_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=NV12_SHADER)
+        self.nv12_vao = self.ctx.vertex_array(self.nv12_program, [])
+        self.view_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=VIEW_SHADER)
+        self.view_vao = self.ctx.vertex_array(self.view_program, [])
+        self.curve = self.ctx.texture((256, 1), 3, alignment=1)
+        self.curve.repeat_x = self.curve.repeat_y = False
+        self.curve_of = None
         self.layer_program = self.ctx.program(vertex_shader=VERTEX_SHADER, fragment_shader=LAYER_SHADER)
         self.layer_program["layer"].value = 6
         self.layer_vao = self.ctx.vertex_array(self.layer_program, [])
@@ -548,6 +738,8 @@ class Renderer:
                 f.release()
                 t.release()
             self.input_texture.release()
+            for part in self.video or ():
+                part.release()
             self.face_texture.release()
             self.hair_texture.release()
             if self.border_layer:
@@ -557,7 +749,7 @@ class Renderer:
             if self.face_map:
                 for part in self.face_map:
                     part.release()
-        self.history, self.size, self.border_layer = {}, None, None
+        self.history, self.size, self.border_layer, self.video = {}, None, None, None
 
     def _program(self, file, check):
         """Compile when the file changes. On error, keep using the last good version."""
@@ -637,10 +829,11 @@ class Renderer:
             self.person_vao.render(moderngl.TRIANGLES, 3)
         texture.use(5)
 
-    def _render(self, img, active_effects, face, cfg=None, painter=None):
+    def _render(self, source, active_effects, face, cfg, painter, wants):
         if self.ctx is None:
             self._open()
-        height, width = img.shape[:2]
+        plain = isinstance(source, np.ndarray)
+        width, height = source.shape[1::-1] if plain else source.size
         if self.size != (width, height):
             self._resize((width, height))
         now = time.monotonic()
@@ -657,13 +850,14 @@ class Renderer:
         face_files = [effect["file"] for _, effect in active_effects
                       if self._uses_face(effect["file"])]
         person_files = [effect["file"] for _, effect in active_effects if self._uses(effect["file"], "iPerson")]
+        if (person_files or face_files) and not face:
+            items = [e for _, e in active_effects]
+            face = self.find_face(source, items) if plain else self.look_for_face(source, items)
         if person_files:
-            face = face or self.find_face(img, [e for _, e in active_effects])
             if error := self.person.error:
                 message = tr("Finding people is not available: {error}").format(error=error)[:200]
                 self.errors = {**self.errors, **dict.fromkeys(person_files, message)}
         if face_files:
-            face = face or self.find_face(img, [e for _, e in active_effects])
             self._use_mask(face[0])
             default.update(face[1])
             if any("iFaceMap" in self.programs[file][1] for file in face_files):
@@ -677,13 +871,13 @@ class Renderer:
                 message = tr("Face detection is not available: {error}").format(error=error)[:200]
                 self.errors = {**self.errors, **dict.fromkeys(face_files, message)}
 
-        self.input_texture.write(img)
-        self.input_texture.use(0)
-        if person_files:
-            self._draw_person(face[1].get("person edges"))
-        self.swap[0][1].use()
-        self.vao_copia.render(moderngl.TRIANGLES, 3)
+        self._start(source)
         source, turn = self.swap[0][0], 1
+        if person_files:
+            source.use(0)
+            self._draw_person(face[1].get("person edges"))
+        if face_files:  # _start() uses the same units
+            self.face_texture.use(2)
         used = set()
         for (position, effect), (prog, vao) in zip(active_effects, programs):
             if not prog:
@@ -716,12 +910,9 @@ class Renderer:
                 f.release()
                 t.release()
 
-        if not cfg:
-            return self._read(source)
-        prog, vao = self._program(BORDER + cfg["border_effect"], check)
-        if not prog:
-            return painter.apply(self._read(source), cfg)
-        return self._read(self._draw_border(source, turn, prog, vao, cfg, painter, now))
+        if cfg and cfg["border"] != "none":
+            source = self._draw_border(source, turn, cfg, painter, check, now)
+        return self._finish(source, wants)
 
     def close(self):
         with self.face_lock:
@@ -734,5 +925,6 @@ class Renderer:
                 self.ctx.release()
             except Exception:
                 pass
-        self.ctx = self.size = self.border_layer = self.border_map = None
+        self.ctx = self.size = self.border_layer = self.border_map = self.video = None
+        self.planes, self.view_targets = [], {}
         self.programs, self.history = {}, {}

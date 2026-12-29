@@ -4,6 +4,7 @@ __pycache__/
 config.json
 profiles.json
 devices.json
+pc_cameras.json
 *.old.json
 *.broken.json
 *.tmp

@@ -122,6 +122,7 @@ class FaceTracker:
     def __init__(self):
         self.error = ""
         self.points = None  # last face found, in pixels of the image
+        self._shape = None  # size of the image of the points
         self.depth = None  # of each point, in the same scale; smaller is closer
         self._detector = self._landmarks = self._loading = None
         self._anchors = _anchors()
@@ -139,13 +140,20 @@ class FaceTracker:
         except Exception as e:
             self.error = str(e) or type(e).__name__
 
-    def find(self, img, draw=True):
-        """(RGBA mask, shader values), or (None, {}) without a face. Without draw, the mask is None."""
+    def find(self, img, draw=True, size=None):
+        """(RGBA mask, shader values), or (None, {}) without a face. Without draw, the mask is None.
+
+        The values are for an image of this size, if img is a smaller copy of it."""
         if not self._landmarks:
             if not self._loading:
                 self._loading = threading.Thread(target=self._load, daemon=True)
                 self._loading.start()
             return None, {}
+        height, width = img.shape[:2]
+        if self.points is not None and self._shape != (width, height):  # the same face in another size
+            self.points = self.points * (width / self._shape[0], height / self._shape[1])
+            self.depth = self.depth * (width / self._shape[0])
+        self._shape = width, height
         now = time.monotonic()
         step = min(now - self._last_time, 0.1) / FADE
         self._last_time = now
@@ -153,17 +161,17 @@ class FaceTracker:
         self._presence = min(self._presence + step, 1.0) if found else max(self._presence - step, 0.0)
         if self.points is None or not self._presence:
             return None, {}
-        height, width = img.shape[:2]
-        values = self._values(width, height)
+        full = size or (width, height)
+        values = self._values(width, height, full[0] / width)
         if not draw:
             return None, values
-        size = mask_size(width, height)
+        size = mask_size(*full)
         mask = draw_mask(self.points * (size[0] / width, size[1] / height), size)
         if self._presence < 1:
             mask = cv2.convertScaleAbs(mask, alpha=self._presence)
         return mask, values
 
-    def _values(self, width, height):
+    def _values(self, width, height, scale):
         """Positions for the shaders, in pixels with Y pointing up."""
         p = self.points * (1, -1) + (0, height)
         eyes = [p[list(eye)].mean(0) for eye in EYES]
@@ -180,9 +188,12 @@ class FaceTracker:
             "iIrisSize": (np.mean([np.linalg.norm(iris[1:] - iris[0], axis=1).mean() for iris in irises]),),
             "iMouth": (*mouth, np.linalg.norm(p[291] - p[61]), np.linalg.norm(p[13] - p[14])),
         }
-        values = {k: tuple(map(float, v)) if len(v) > 1 else float(v[0]) for k, v in numbers.items()}
         # for the graphics card to draw the mesh: from -1 to 1
-        depth = np.clip(self.depth / max(values["iFaceWidth"], 1.0) / 2, -0.99, 0.99)
+        depth = np.clip(self.depth / max(numbers["iFaceWidth"][0], 1.0) / 2, -0.99, 0.99)
+        for k, v in numbers.items():
+            if k != "iFacePresence":
+                numbers[k] = tuple(n if (k, i) == ("iFaceCenter", 2) else n * scale for i, n in enumerate(v))
+        values = {k: tuple(map(float, v)) if len(v) > 1 else float(v[0]) for k, v in numbers.items()}
         values["mesh"] = np.column_stack([p / (width, height) * 2 - 1, depth])[:468].astype("f4")
         return values
 

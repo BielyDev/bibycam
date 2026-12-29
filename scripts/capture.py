@@ -20,11 +20,11 @@ import av
 import cv2
 import numpy as np
 from av.codec.hwaccel import HWAccel
-from av.video.reformatter import VideoReformatter
 
 import device as devices
 import border
 import effects
+import hair
 import hotkeys
 import i18n
 import legacy
@@ -33,7 +33,9 @@ import theme
 from device import CameraError
 from i18n import tr
 from pc_camera import PcCamera
-from webcam_errors import Busy, NotInstalled
+from picture import Picture, build_adjustment, output_size
+from webcam_errors import Busy, NotInstalled, image_size
+from workload import Workload
 
 WINDOWS = sys.platform == "win32"
 if WINDOWS:
@@ -63,6 +65,7 @@ DEFAULTS = dict(
     other_source={},  # SOURCE_KEYS of the phone while a camera of the PC is used, and the opposite
     crop="none", crop_area=[0.0, 0.0, 1.0, 1.0],  # left, top, width and height, as parts of the image
     shortcuts={}, start_camera=True, on_top=False, collapsed=[], panel_tab="image", language="en", theme=theme.DEFAULT_THEME,
+    hair_search="balanced", light_mode=False,
     **border.DEFAULTS, **LIVE_LOOK,
 )
 # what a saved profile keeps; flashlight, webcam and connection are left out on purpose
@@ -160,6 +163,8 @@ def validate(saved):
         cfg["language"] = "en"
     if cfg["theme"] not in theme.THEMES:
         cfg["theme"] = DEFAULTS["theme"]
+    if cfg["hair_search"] not in hair.PACE:
+        cfg["hair_search"] = DEFAULTS["hair_search"]
     if cfg["wifi_mbps"] not in WIFI_MBPS:
         cfg["wifi_mbps"] = 20
     if cfg["panel_tab"] not in ("image", "effects", "border"):
@@ -230,52 +235,6 @@ def load_profiles():
 
 
 # ---------------------------------------------------------------- image
-
-def build_adjustment(cfg):
-    """Return (BGR per-channel table, saturation matrix). Scale similar to OBS."""
-    x = np.arange(256, dtype=np.float32) / 255
-    g, c = cfg["gamma"], cfg["contrast"]
-    exponent = 1 - g if g < 0 else 1 / (1 + g)
-    gain = 1 / (1 - c) if c < 0 else 1 + c
-    t = cfg["temperature"] * 0.25
-    channels = []
-    for mult in (1 - t, 1.0, 1 + t):  # B, G, R
-        y = np.power(np.clip(x * mult, 0, 1), exponent)
-        y = (y - 0.5) * gain + 0.5 + cfg["brightness"]
-        channels.append(np.clip(y * 255 + 0.5, 0, 255).astype(np.uint8))
-    table = np.stack(channels, axis=-1).reshape(1, 256, 3)
-    s = 1 + cfg["saturation"]
-    luma = np.array([0.0722, 0.7152, 0.2126], dtype=np.float32)
-    matrix = np.eye(3, dtype=np.float32) * s + (1 - s) * np.tile(luma, (3, 1))
-    return table, matrix
-
-
-def output_size(width, height, rotation):
-    """Limit the shorter side to 1080, with dimensions that are multiples of 4."""
-    if rotation in ("90", "270"):
-        width, height = height, width
-    scale = min(1.0, 1080 / min(width, height))
-    return int(width * scale) // 4 * 4, int(height * scale) // 4 * 4
-
-
-def process(frame, output, cfg, adjustment, converter):
-    width, height = output
-    if cfg["rotation"] in ("90", "270"):
-        width, height = height, width
-    # more threads would spend almost twice the processor to save 1 ms
-    img = converter.reformat(frame, width=width, height=height, format="bgr24", threads=4).to_ndarray()
-    rotate_code = {"90": cv2.ROTATE_90_CLOCKWISE, "180": cv2.ROTATE_180,
-            "270": cv2.ROTATE_90_COUNTERCLOCKWISE}.get(cfg["rotation"])
-    if rotate_code is not None:
-        img = cv2.rotate(img, rotate_code)
-    if cfg["mirror"]:
-        img = cv2.flip(img, 1)
-    table, matrix = adjustment
-    img = cv2.LUT(img, table)
-    if cfg["saturation"]:
-        img = cv2.transform(img, matrix)
-    return np.ascontiguousarray(img)
-
 
 class Decoder:
     def __init__(self, codec="h265"):
@@ -555,10 +514,11 @@ class Webcam:
         self.switch(False)
 
     def _send(self, img):
+        """Take a BGR or an NV12 image."""
         now = time.monotonic()
         if not self.on:
             return
-        height, width = img.shape[:2]
+        width, height = image_size(img)
         if self._cam and (self._cam.width, self._cam.height) != (width, height):
             self._cam.close()
             self._cam = None
@@ -595,6 +555,9 @@ class Webcam:
 
 # ---------------------------------------------------------------- output
 
+FULL = (1 << 16, 1 << 16)
+
+
 class Output:
     """Apply effects and border and deliver the image. Lives as long as the app is open.
 
@@ -605,6 +568,10 @@ class Output:
         self.webcam = webcam
         self.errors = {}  # shader errors, by file
         self.recorder = None  # receives the finished images while recording
+        self.views = {"video": FULL}  # who shows the image: the size available to each one
+        self.photo = None  # the last one asked for with ask_photo(), until someone takes it
+        self._photo_until = 0.0  # when the request for a photo expires, if the camera stops
+        self.workload = Workload()
         self._gpu = effects.Renderer()
         self._pending, self._arrived, self._stopping = None, threading.Event(), False
         self._ready, self._ready_arrived = None, threading.Event()
@@ -612,8 +579,17 @@ class Output:
         for t in self._threads:
             t.start()
 
-    def send(self, engine, img, cfg):
-        self._pending = engine, img, cfg  # only the latest: avoids building up delay
+    def ask_photo(self):
+        self.photo, self._photo_until = None, time.monotonic() + 3
+
+    def _wants(self):
+        return effects.Wants(self.webcam.on or bool(self.recorder), dict(self.views),
+                             time.monotonic() < self._photo_until)
+
+    def send(self, engine, picture, cfg):
+        if not self.workload.arrived():
+            return
+        self._pending = engine, picture, cfg  # only the latest: avoids building up delay
         self._arrived.set()
 
     def close(self):
@@ -629,15 +605,19 @@ class Output:
             self._arrived.clear()
             if self._stopping:
                 break
-            engine, img, cfg = self._pending
+            engine, picture, cfg = self._pending
             if engine.stopping.is_set():
                 continue
+            light, start = self.workload.level > 0, time.perf_counter()
+            self._gpu.search_size = effects.LIGHT_SEARCH_SIZE if light else effects.SEARCH_SIZE
+            self._gpu.hair.pace = hair.PACE["light" if light else cfg["hair_search"]]
             try:
-                face = self._gpu.find_face(img, cfg["effects"])
+                face = self._gpu.look_for_face(picture, cfg["effects"]) if self._wants().anything else (None, {})
             except Exception as e:
                 self._gpu.face.error = str(e) or type(e).__name__
                 face = None, {}
-            self._ready = engine, img, cfg, face
+            self.workload.searched(time.perf_counter() - start)
+            self._ready = engine, picture, cfg, face
             self._ready_arrived.set()
 
     def _run(self):
@@ -648,23 +628,29 @@ class Output:
             self._ready_arrived.clear()
             if self._stopping:
                 break
-            engine, img, cfg, face = self._ready
+            engine, picture, cfg, face = self._ready
             if engine.stopping.is_set():
                 continue
-            img = gpu.draw(img, cfg, face, painter)
+            wants, start = self._wants(), time.perf_counter()
+            done = gpu.draw(picture, cfg, face, painter, wants)
             self.errors = gpu.errors
             if not engine.stopping.is_set():
-                self.webcam.send(img)
-                engine.deliver(img)
-                if recorder := self.recorder:
-                    recorder.send(img)
+                if done.video is not None:
+                    self.webcam.send(done.video)
+                    if recorder := self.recorder:
+                        recorder.send(done.video)
+                engine.deliver(done.views, picture.size)
+                if wants.photo:
+                    self.photo, self._photo_until = done.photo, 0.0
+            self.workload.drawn(time.perf_counter() - start)
+            self.workload.review(cfg["light_mode"])
         gpu.close()
 
 
 # ---------------------------------------------------------------- engine
 
 class Engine:
-    """Run the capture in a thread and keep the last finished frame.
+    """Run the capture in a thread and keep the last finished images.
 
     Camera, quality and fps apply on opening; the rest changes live through update().
     The previous engine is only stopped when this one is ready to open the camera.
@@ -674,7 +660,7 @@ class Engine:
         self.cfg, self.adjustment = dict(cfg), build_adjustment(cfg)
         self.target, self.previous, self.options = target, previous, options
         self.stopping = threading.Event()
-        self.frame, self.number = None, 0
+        self.views, self.number = {}, 0  # finished images, by who shows them
         self.raw, self.arrived, self.adjust_error = None, threading.Event(), None
         self.source = None  # size before the crop
         self.keep_whole, self.whole = False, None  # the image before the crop, while it is being chosen
@@ -688,9 +674,14 @@ class Engine:
         self.adjustment = build_adjustment(cfg)
         self.cfg = dict(cfg)
 
-    def deliver(self, img):
-        """Receive the finished image back, effects included."""
-        self.frame, self.output = img, (img.shape[1], img.shape[0])
+    @property
+    def frame(self):
+        """The finished image, in the size of the main window."""
+        return self.views.get("video")
+
+    def deliver(self, views, size):
+        """Receive the finished images back, effects included."""
+        self.views, self.output = views, size
         self.number += 1
         self.count += 1
         now = time.monotonic()
@@ -812,26 +803,20 @@ class Engine:
             self.torch = torch
 
     def _adjust_loop(self, phone):
-        """Apply the adjustments in parallel with decoding."""
+        """Send the frames to the output in parallel with decoding."""
         try:
-            converter = VideoReformatter()
             while True:
                 self.arrived.wait()
                 self.arrived.clear()
                 if self.stopping.is_set():
                     return
                 frame, cfg = self.raw, self.cfg
-                output = output_size(frame.width, frame.height, cfg["rotation"])
-                img = process(frame, output, cfg, self.adjustment, converter)
-                if self.camera.on_pc and cfg["zoom"] > 0:
-                    part = [round(n / devices.ZOOM_STEP ** cfg["zoom"]) for n in output]
-                    x, y = (output[0] - part[0]) // 2, (output[1] - part[1]) // 2
-                    img = cv2.resize(img[y:y + part[1], x:x + part[0]], output, interpolation=cv2.INTER_LINEAR)
-                self.whole, self.source = img if self.keep_whole else None, output
-                x, y, width, height = crop_box(*output, cfg)
-                if (width, height) != output:  # before the effects and the border, so they fit the crop
-                    img = np.ascontiguousarray(img[y:y + height, x:x + width])
-                self.target.send(self, img, cfg)
+                self.source = output_size(frame.width, frame.height, cfg["rotation"])
+                zoom = devices.ZOOM_STEP ** max(cfg["zoom"], 0) if self.camera.on_pc else 1.0
+                # the crop comes before the effects and the border, so they fit it
+                picture = Picture(frame, cfg, self.adjustment, crop_box(*self.source, cfg), zoom)
+                self.whole = picture.bgr(720, whole=True) if self.keep_whole else None
+                self.target.send(self, picture, cfg)
                 self._control_camera(phone, cfg)
         except Exception as e:
             self.adjust_error = e

@@ -10,6 +10,8 @@ import av
 import cv2
 import numpy as np
 
+from webcam_errors import image_size
+
 # the ones on the graphics card barely use the processor; the last one works on any computer
 ENCODERS = (("h264_nvenc", {"preset": "p4"}), ("h264_amf", {}), ("h264_qsv", {}),
             ("libx264", {"preset": "veryfast"}))
@@ -81,7 +83,7 @@ class Recorder:
         return int(time.monotonic() - self.started) if self.started else 0
 
     def send(self, img):
-        """Queue a frame. If the computer cannot keep up, skip it instead of holding the image."""
+        """Queue a BGR or NV12 frame. If the computer cannot keep up, skip it instead of holding the image."""
         if self.started and not self._stopping.is_set():
             try:
                 self._frames.put_nowait((time.monotonic(), img))
@@ -126,8 +128,15 @@ class Recorder:
             self.started = time.monotonic()
             while item := self._next():
                 moment, img = item
-                frame = av.VideoFrame.from_ndarray(self._fit(img, size), format="bgr24").reformat(
-                    format="yuv420p", dst_colorspace="ITU709", dst_color_range="MPEG")
+                if img.ndim == 2 and image_size(img) == size:
+                    frame = av.VideoFrame.from_ndarray(img, format="nv12").reformat(
+                        format="yuv420p", src_colorspace="ITU601", src_color_range="MPEG",
+                        dst_colorspace="ITU709", dst_color_range="MPEG")
+                else:
+                    if img.ndim == 2:
+                        img = cv2.cvtColor(img, cv2.COLOR_YUV2BGR_NV12)
+                    frame = av.VideoFrame.from_ndarray(self._fit(img, size), format="bgr24").reformat(
+                        format="yuv420p", dst_colorspace="ITU709", dst_color_range="MPEG")
                 last = max(round((moment - self.started) * 90000), last + 1)
                 frame.pts, frame.time_base = last, Fraction(1, 90000)
                 file.mux(stream.encode(frame))
