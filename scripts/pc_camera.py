@@ -10,7 +10,7 @@ import av
 import av.logging
 
 import paths
-from device import FPS, QUALITIES, ZOOM_MAX, Camera, CameraError, Device
+from device import FPS_MAX, QUALITIES, ZOOM_MAX, Camera, CameraError, Device
 from i18n import tr
 
 WINDOWS = sys.platform == "win32"
@@ -97,8 +97,13 @@ def forget():
 
 def _camera(id_, name, modes):
     sizes = {(w, h) for _, w, h, *_ in modes if min(w, h) >= 240} or {(w, h) for _, w, h, *_ in modes} or set(COMMON)
-    fps = tuple(f for f in FPS if any(low <= int(f) <= high + 0.5 for *_, low, high in modes))
-    return Camera(id_, name, tuple(sorted(sizes, key=lambda s: -s[0] * s[1])), fps, 0, ZOOM_MAX, False, True)
+    # any fps between the lowest and the highest; Linux does not tell them, and then the camera decides
+    rates = {f for *_, low, high in modes for f in range(max(round(low), 1), min(round(high), FPS_MAX) + 1)}
+    limits = {}
+    for _, w, h, _, high in modes:
+        limits[w, h] = max(limits.get((w, h), 1), min(round(high), FPS_MAX))
+    return Camera(id_, name, tuple(sorted(sizes, key=lambda s: -s[0] * s[1])), tuple(map(str, sorted(rates))),
+                  0, ZOOM_MAX, False, True, tuple((*size, fps) for size, fps in limits.items()))
 
 
 class PcCamera:
@@ -146,6 +151,7 @@ class PcCamera:
         return [*ways, {"video_size": size_text}, {}]
 
     def open(self, camera, size, fps):
+        """Return the fps the camera was opened with, or None if it did not tell."""
         for options in self._options(camera, size, fps):
             if self.stopping.is_set():
                 return
@@ -155,7 +161,8 @@ class PcCamera:
                     **options, "fflags": "+4", **({"rtbufsize": "128M"} if WINDOWS else {})})
                 self.stream = self.container.streams.video[0]
                 self.stream.thread_type = "SLICE"  # by frame it would add delay
-                return
+                rate = self.stream.average_rate or self.stream.guessed_rate
+                return round(float(rate)) if rate and 1 <= rate <= 1000 else None
             except (av.FFmpegError, OSError, IndexError):
                 self.close()
         raise CameraError(tr("Close other programs that may be using it, or connect it again."), "pc")

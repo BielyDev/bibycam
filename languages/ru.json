@@ -397,5 +397,7 @@
   "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "Как часто ищутся волосы. «Лучше всего» успевает за быстрыми движениями, но сильнее нагружает процессор.",
   "Automatic light mode": "Автоматический лёгкий режим",
   "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "Когда компьютер перегружен, сначала снижает детальность поиска лица, а затем fps, чтобы не было рывков.",
-  "light mode": "лёгкий режим"
+  "light mode": "лёгкий режим",
+  "The limit of this camera in this quality is {n} fps.": "Предел этой камеры в этом качестве: {n} fps.",
+  "Another": "Другое"
 }

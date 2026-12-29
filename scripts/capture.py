@@ -141,8 +141,7 @@ def validate(saved):
     cfg = dict(DEFAULTS)
     cfg.update({k: v for k, v in saved.items() if k in DEFAULTS and type(v) is type(DEFAULTS[k])})
     cfg["quality"] = cfg["quality"].strip() or DEFAULTS["quality"]
-    if cfg["fps"] not in devices.FPS:
-        cfg["fps"] = "30"
+    cfg["fps"] = devices.valid_fps(cfg["fps"]) or "30"
     if cfg["rotation"] not in ("0", "90", "180", "270"):
         cfg["rotation"] = "0"
     cfg["zoom"] = min(max(cfg["zoom"], -40), devices.ZOOM_MAX)
@@ -156,8 +155,8 @@ def validate(saved):
     if cfg["connection"] not in ("wifi", "pc") or (cfg["connection"] == "wifi" and not cfg["wifi"]):
         cfg["connection"] = "usb"
     other = {k: v for k, v in cfg["other_source"].items() if k in SOURCE_KEYS and type(v) is type(DEFAULTS[k])}
-    if other.get("fps") not in devices.FPS:
-        other.pop("fps", None)
+    if "fps" in other:
+        other["fps"] = devices.valid_fps(other["fps"]) or "30"
     cfg["other_source"] = other
     if cfg["language"] not in i18n.available():
         cfg["language"] = "en"
@@ -666,6 +665,7 @@ class Engine:
         self.keep_whole, self.whole = False, None  # the image before the crop, while it is being chosen
         self.error, self.error_kind, self.output, self.fps = None, "", None, 0
         self.count, self.started = 0, time.monotonic()
+        self.interval = self.tolerance = self.due = 0.0  # seconds; see _set_pace()
         self.phone = self.device = self.camera = self.adjuster = None  # phone: or PcCamera
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -715,9 +715,21 @@ class Engine:
     def _received(self, frames):
         if self.adjust_error:
             raise self.adjust_error
-        if frames:
+        if frames and self._on_time():
             self.raw = frames[-1]  # only the latest: avoids building up delay
             self.arrived.set()
+
+    def _set_pace(self, wanted, opened):
+        """Drop frames when the camera has no mode as slow as the wanted fps."""
+        self.interval = 1 / wanted if opened > wanted else 0.0
+        self.tolerance = 0.5 / opened  # the frame closest to each moment
+
+    def _on_time(self):
+        now = time.monotonic()
+        if now < self.due - self.tolerance:
+            return False
+        self.due = max(self.due, now - self.interval) + self.interval if self.interval else 0.0
+        return True
 
     def _capture_pc(self):
         source = self.phone = PcCamera()
@@ -726,7 +738,8 @@ class Engine:
         self.camera = device.camera(cfg["camera"])
         self.device = device
         self._stop_previous()  # two programs, or engines, cannot open the same camera
-        source.open(self.camera, self.camera.qualities()[cfg["quality"]][:2], int(cfg["fps"]))
+        size = self.camera.qualities()[cfg["quality"]][:2]
+        self._set_pace(int(cfg["fps"]), source.open(self.camera, size, int(cfg["fps"])) or int(cfg["fps"]))
         self._start_adjusting(source)
         while not self.stopping.is_set():
             self._received(source.read())
@@ -743,10 +756,12 @@ class Engine:
             bitrate = min(bitrate, self.cfg["wifi_mbps"] * 1_000_000)
         self.torch = cfg["torch"] and self.camera.torch
         self.zoom = cfg["zoom"]
+        fps = self.camera.opening_fps(cfg["fps"])
+        self._set_pace(int(cfg["fps"]), int(fps))
         phone.start(device.codec, self.options or dict(
             video_source="camera", camera_id=self.camera.id,
             camera_size=f"{width}x{height}", video_bit_rate=bitrate,
-            **({"camera_fps": cfg["fps"]} if self.camera.fps else {}),
+            **({"camera_fps": fps} if self.camera.fps else {}),
             camera_torch=str(self.torch).lower(),
             camera_zoom=f"{devices.ZOOM_STEP ** self.zoom:.4f}"))
         phone.prepare(self.stopping)

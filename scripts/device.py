@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 import paths
 
 CACHE_FILE = paths.USER / "devices.json"  # avoids querying the phone every time
-VERSION = 1  # change it when the stored format changes
+VERSION = 2  # change it when the stored format changes
 
 # Sizes offered when the camera supports them: name -> (width, height, bitrate)
 QUALITIES = {
@@ -20,7 +20,8 @@ QUALITIES = {
     "1080p 4:3": (1440, 1080, 25_000_000),
     "720p 4:3": (960, 720, 12_000_000),
 }
-FPS = ("15", "24", "30")
+FPS = ("24", "30")  # with a button of their own; any other can be typed
+FPS_MIN, FPS_MAX = 5, 240
 ZOOM_STEP = 1 + 1 / 16  # the scrcpy server moves in these steps
 ZOOM_MAX = 23  # steps; about 4x
 
@@ -38,11 +39,12 @@ class Camera:
     id: str
     name: str
     sizes: tuple  # ((width, height), ...)
-    fps: tuple  # subset of FPS; empty = let the phone choose
+    fps: tuple  # what it can open with, from the lowest; empty = let the phone choose
     zoom_min: int  # in steps
     zoom_max: int
     torch: bool
     on_pc: bool = False  # connected to the computer: the zoom is made by the app
+    limits: tuple = ()  # ((width, height, highest fps), ...), if it depends on the size
 
     def qualities(self):
         """Name -> (width, height, bitrate), only with what the camera supports."""
@@ -54,6 +56,16 @@ class Camera:
             for w, h in sorted(self.sizes, key=lambda t: -t[0] * t[1])[:4]:
                 usable[f"{w}x{h}"] = w, h, max(8_000_000, min(60_000_000, w * h * 14))
         return usable
+
+    def max_fps(self, quality):
+        """The highest fps in this quality."""
+        size = self.qualities().get(quality, (0, 0))[:2]
+        best = [fps for *s, fps in self.limits if tuple(s) == size]
+        return best[0] if best else int(self.fps[-1]) if self.fps else FPS_MAX
+
+    def opening_fps(self, wanted):
+        """What to ask of the camera: the closest it has from the wanted up. The app drops the extra frames."""
+        return next((f for f in self.fps if int(f) >= int(wanted)), self.fps[-1] if self.fps else wanted)
 
 
 @dataclass(frozen=True)
@@ -128,11 +140,17 @@ def parse(listing, dumpsys="", model=""):
         step = math.log(ZOOM_STEP)
         cameras.append(Camera(
             b["id"], unique, tuple(b["sizes"]),
-            tuple(f for f in FPS if f in b["fps"]),
+            tuple(map(str, sorted({int(f) for f in b["fps"] if 15 <= int(f) <= FPS_MAX}))),
             min(0, math.ceil(math.log(max(low, 0.1)) / step)),
             max(0, min(ZOOM_MAX, math.floor(math.log(max(high, 1)) / step))), bool(flash)))
     codec = "h264" if "--video-codec=h264" in listing and "--video-codec=h265" not in listing else "h265"
     return Device(model, codec, tuple(cameras))
+
+
+def valid_fps(text):
+    """The number typed, as text and within the limits. None if it is not a number."""
+    text = str(text).strip()
+    return str(min(max(int(text), FPS_MIN), FPS_MAX)) if re.fullmatch(r"[0-9]{1,4}", text) else None
 
 
 def adapt(cfg, device):
@@ -143,7 +161,7 @@ def adapt(cfg, device):
         ratio = quality.split()[-1]
         quality = next((q for q in options if q.endswith(ratio)), options[0])
     return {**cfg, "camera": cam.id, "quality": quality,
-            "fps": cfg["fps"] if cfg["fps"] in cam.fps or not cam.fps else cam.fps[-1],
+            "fps": str(min(int(cfg["fps"]), cam.max_fps(quality))),
             "zoom": min(max(cfg["zoom"], cam.zoom_min), cam.zoom_max)}
 
 
@@ -158,7 +176,7 @@ def _read():
 
 
 def _build(d):
-    cams = tuple(Camera(**{**c, "sizes": tuple(map(tuple, c["sizes"])), "fps": tuple(c["fps"])})
+    cams = tuple(Camera(**{**c, "sizes": tuple(map(tuple, c["sizes"])), "fps": tuple(c["fps"]), "limits": ()})
                  for c in d["cameras"])
     return Device(d["model"], d["codec"], cams) if cams else None
 

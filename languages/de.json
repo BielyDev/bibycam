@@ -397,5 +397,7 @@
   "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "Wie oft nach den Haaren gesucht wird. Beste folgt schnellen Bewegungen, belastet aber den Prozessor stärker.",
   "Automatic light mode": "Automatischer Sparmodus",
   "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "Wenn der Computer überlastet ist, werden erst die Details der Gesichtssuche und dann die fps verringert, statt zu ruckeln.",
-  "light mode": "Sparmodus"
+  "light mode": "Sparmodus",
+  "The limit of this camera in this quality is {n} fps.": "Das Limit dieser Kamera in dieser Qualität liegt bei {n} fps.",
+  "Another": "Andere"
 }

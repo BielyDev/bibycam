@@ -398,5 +398,7 @@
   "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "髪を検出する頻度です。「最高」は速い動きにも追従しますが、プロセッサの負荷が増えます。",
   "Automatic light mode": "自動軽量モード",
   "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "パソコンの負荷が高いとき、カクつく代わりに、顔検出の細かさ、次に fps を下げます。",
-  "light mode": "軽量モード"
+  "light mode": "軽量モード",
+  "The limit of this camera in this quality is {n} fps.": "この画質でのこのカメラの上限は {n} fps です。",
+  "Another": "その他"
 }

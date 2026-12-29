@@ -397,5 +397,7 @@
   "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "Con qué frecuencia se busca el cabello. Mejor sigue los movimientos rápidos, pero usa más el procesador.",
   "Automatic light mode": "Modo ligero automático",
   "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "Cuando el ordenador está sobrecargado, reduce el detalle de la búsqueda de la cara y después los fps, en lugar de dar tirones.",
-  "light mode": "modo ligero"
+  "light mode": "modo ligero",
+  "The limit of this camera in this quality is {n} fps.": "El límite de esta cámara en esta calidad es {n} fps.",
+  "Another": "Otro"
 }

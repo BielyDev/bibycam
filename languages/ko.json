@@ -398,5 +398,7 @@
   "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "머리카락을 찾는 빈도입니다. 최고는 빠른 움직임도 따라가지만 프로세서를 더 많이 사용합니다.",
   "Automatic light mode": "자동 경량 모드",
   "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "컴퓨터에 과부하가 걸리면 끊기는 대신 얼굴 검색의 세밀함을 낮추고, 그다음 fps를 낮춥니다.",
-  "light mode": "경량 모드"
+  "light mode": "경량 모드",
+  "The limit of this camera in this quality is {n} fps.": "이 화질에서 이 카메라의 한도는 {n} fps입니다.",
+  "Another": "기타"
 }

@@ -9,9 +9,9 @@ from pathlib import Path
 
 import cv2
 from PySide6.QtCore import (
-    QByteArray, QEvent, QLibraryInfo, QPointF, QRectF, QSize, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
+    QByteArray, QEvent, QLibraryInfo, QPointF, QRectF, QRegularExpression, QSize, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
     Signal)
-from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QImage, QKeySequence, QPainter, QRegularExpressionValidator, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QAbstractButton, QApplication, QButtonGroup, QColorDialog, QComboBox, QDialog, QFileDialog, QFrame,
@@ -38,7 +38,7 @@ from system import WINDOWS, open_folder, paint_title_bar, set_up_process, show_i
 from theme import C
 
 NAME = "BiByCam"
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 WEBSITE = "https://bielydev.itch.io/bibycam"
 SUPPORT = "https://ko-fi.com/biely"
 
@@ -426,6 +426,46 @@ class Switch(QAbstractButton):
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(QColor(C.switch_on_knob if self.isChecked() else "#ffffff"))
             p.drawEllipse(QRectF(20 if self.isChecked() else 4, 4, 16, 16))
+
+
+class NumberField(QLineEdit):
+    """A number to type beside the buttons with the usual ones. Highlighted while it is the one in use."""
+
+    chosen = Signal(str)
+
+    def __init__(self, text):
+        super().__init__(objectName="segmentField")
+        self.number = ""
+        self.setPlaceholderText(text)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setMaxLength(4)
+        self.setMinimumWidth(0)
+        self.setValidator(QRegularExpressionValidator(QRegularExpression("[0-9]*"), self))
+        self.returnPressed.connect(self.clearFocus)  # which applies it
+
+    def show_number(self, number):
+        self.number = number
+        if not self.hasFocus():  # otherwise the person is typing
+            self.setText(number)
+        self.setProperty("used", bool(number))
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def focusInEvent(self, e):
+        super().focusInEvent(e)
+        QTimer.singleShot(0, self.selectAll)  # after the click, which would undo it
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        if self.text() != self.number:
+            self.chosen.emit(self.text())
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key.Key_Escape:
+            self.setText(self.number)
+            self.clearFocus()
+        else:
+            super().keyPressEvent(e)
 
 
 class Slider(QSlider):
@@ -1538,8 +1578,17 @@ class MainWindow(QWidget):
             b.clicked.connect(lambda _=0, v=f: self.change("fps", v, True))
             self.fps_group.addButton(b)
             self.b_fps[f] = b
-            row.addWidget(b)
+            row.addWidget(b, 1)
+        self.i_fps = NumberField(tr("Another"))
+        self.i_fps.setAccessibleName(tr("Frames per second"))
+        self.i_fps.chosen.connect(self.choose_fps)
+        row.addWidget(self.i_fps, 1)
         v.addLayout(row)
+        self.l_fps = label("", "muted")
+        self.l_fps.setWordWrap(True)
+        self.l_fps.hide()
+        self.fps_limited = None  # what the message is about
+        v.addWidget(self.l_fps)
 
         v = self._section("IMAGE")
         v.setSpacing(16)
@@ -1664,6 +1713,20 @@ class MainWindow(QWidget):
         block.addWidget(bar)
         return block
 
+    def choose_fps(self, text):
+        """Use the fps typed, or the highest of the camera."""
+        fps = devices.valid_fps(text)
+        cam = self.device.camera(self.cfg["camera"]) if self.device else None
+        highest = cam.max_fps(self.cfg["quality"]) if cam else devices.FPS_MAX
+        if fps:
+            self.change("fps", str(min(int(fps), highest)), True)
+        else:
+            self.sync()
+        limited = bool(fps) and int(text) > highest
+        self.fps_limited = self.cfg["camera"], self.cfg["quality"], self.cfg["fps"]
+        self.l_fps.setText(tr("The limit of this camera in this quality is {n} fps.").format(n=highest))
+        self.l_fps.setVisible(limited)
+
     def toggle_section(self, name):
         """Open or close the card of an effect or folder."""
         closed = self.cfg["collapsed"]
@@ -1689,9 +1752,15 @@ class MainWindow(QWidget):
         self.c_quality.clear()
         self.c_quality.addItems(list(cam.qualities()) if cam else [c["quality"]])
         self.c_quality.setCurrentText(c["quality"])
+        highest = cam.max_fps(c["quality"]) if cam else devices.FPS_MAX
+        self.fps_group.setExclusive(False)  # none of them when another number was typed
         for f, b in self.b_fps.items():
-            b.setVisible(not cam or f in cam.fps)
-        self.b_fps[c["fps"]].setChecked(True)
+            b.setVisible(int(f) <= highest)
+            b.setChecked(f == c["fps"])
+        self.fps_group.setExclusive(True)
+        self.i_fps.show_number("" if c["fps"] in self.b_fps else c["fps"])
+        if self.l_fps.isVisible() and (c["camera"], c["quality"], c["fps"]) != self.fps_limited:
+            self.l_fps.hide()
         self.b_mirror.setChecked(c["mirror"])
         self.b_connection[c["connection"]].setChecked(True)
         self.b_crop[c["crop"]].setChecked(True)

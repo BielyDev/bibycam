@@ -186,6 +186,7 @@ void mainImage(out vec4 fragColor, in vec2 fragCoord) {
 
 - The app has only been tested on one phone model. It should adapt to others by itself, but there may be differences.
 - Some manufacturers do not make every camera, resolution or fps available to other apps.
+- Any fps can be typed, up to the highest the camera offers. Many phones only offer 30 fps to other apps and keep 60 and 120 for slow motion, which BiByCam does not use.
 - If a camera or quality is missing, use **Detect the cameras again** in the settings.
 
 ## Running from the source code

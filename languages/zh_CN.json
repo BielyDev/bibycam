@@ -398,5 +398,7 @@
   "How often the hair is looked for. Best follows fast movement, but uses more of the processor.": "查找头发的频率。“最佳”能跟上快速动作，但会占用更多处理器。",
   "Automatic light mode": "自动轻量模式",
   "When the computer is overloaded, lowers the detail of the face search and then the fps, instead of stuttering.": "电脑负载过高时，先降低人脸查找的精细度，再降低 fps，以避免卡顿。",
-  "light mode": "轻量模式"
+  "light mode": "轻量模式",
+  "The limit of this camera in this quality is {n} fps.": "此相机在此画质下的上限为 {n} fps。",
+  "Another": "其他"
 }

@@ -156,6 +156,11 @@ QDialog #error, #sectionCard #error {{ color: {C.error}; }}
             color: {C.field_muted}; }}
 #segment:hover {{ color: {C.field_text}; }}
 #segment:checked {{ background: {C.selected}; color: {C.selected_text}; font-weight: {C.bold}; }}
+#segmentField {{ background: {C.field}; color: {C.field_text}; border: none; border-radius: {C.radius}px;
+                 padding: 7px 4px; }}
+#segmentField[used="true"] {{ background: {C.selected}; color: {C.selected_text}; font-weight: {C.bold};
+                              selection-background-color: {C.selected_text}; selection-color: {C.selected}; }}
+#segmentField:focus {{ border: 2px solid {C.focus}; padding: 5px 2px; }}
 #item:focus, #segment:focus, #round:focus, #iconButton:focus, #primary:focus,
 #effectFold:focus, #version:focus {{ border: 2px solid {C.focus}; }}
 #round {{ background: {C.round}; border: none; border-radius: 24px; }}
