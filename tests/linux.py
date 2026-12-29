@@ -13,6 +13,7 @@ from pathlib import Path
 os.environ["XDG_CONFIG_HOME"] = tempfile.mkdtemp()  # do not touch the user's settings
 sys.path.insert(0, "scripts")
 
+import av
 import cv2
 import numpy as np
 from PySide6.QtTest import QTest
@@ -22,6 +23,7 @@ import border
 import capture
 import effects
 import paths
+import picture as pictures
 import recorder
 
 failures = 0
@@ -82,6 +84,7 @@ if "webcam" in sys.argv:
             camera = linux_webcam.LinuxWebcam(*size)
             for _ in range(3):
                 camera.send(cv2.resize(img, size))
+                camera.send(np.full((size[1] * 3 // 2, size[0]), 128, np.uint8))  # NV12
             camera.close()
         check("webcam alone", True)
     except Exception:
@@ -91,8 +94,11 @@ if "webcam" in sys.argv:
 
 class FakeEngine(capture.Engine):
     def _run(self):
+        frame = av.VideoFrame.from_ndarray(img, format="bgr24").reformat(format="nv12")
         while not self.stopping.wait(1 / 30):
-            self.target.send(self, img, self.cfg)
+            cfg = self.cfg
+            size = pictures.output_size(1280, 720, cfg["rotation"])
+            self.target.send(self, pictures.Picture(frame, cfg, self.adjustment, (0, 0, *size)), cfg)
 
 
 bibycam.Engine = FakeEngine
@@ -102,6 +108,7 @@ window = bibycam.MainWindow()
 window.show()
 QTest.qWait(3000)
 check("window on air", window.engine.number > 10, f"{window.engine.fps} fps, {app.platformName()}")
+check("no errors in the image", not window.output.errors, str(window.output.errors or ""))
 if "webcam" in sys.argv:
     check("virtual webcam", window.webcam.state == "active", f"{window.webcam.state} {window.webcam.name}")
     from linux_webcam import find_devices
@@ -115,7 +122,9 @@ if "webcam" in sys.argv:
     size = seen.shape[1::-1] if done else None
     check("another app reads the webcam", size == window.engine.output, f"{size} {window.engine.output}")
     if done:
-        error = np.abs(seen[50:-50, 50:-50].astype(int) - window.engine.frame[50:-50, 50:-50]).mean()
+        shown = window.engine.frame  # in the size of the window
+        seen = cv2.resize(seen, shown.shape[1::-1], interpolation=cv2.INTER_AREA)
+        error = np.abs(seen[50:-50, 50:-50].astype(int) - shown[50:-50, 50:-50]).mean()
         check("same colors", error < 6, f"{error:.1f}")
     window.change("rotation", "90")
     QTest.qWait(1500)
