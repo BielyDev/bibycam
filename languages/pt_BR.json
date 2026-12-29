@@ -56,8 +56,6 @@
   "Open the web page of {name}": "Abrir a página do {name}",
   "Camera": "Câmera",
   "Connect the phone": "Conecte o celular",
-  "USB cable: best quality and lowest delay": "Cabo USB: melhor qualidade e menos atraso",
-  "No cable, with slightly lower quality": "Sem cabo, com um pouco menos de qualidade",
   "Try again": "Tentar de novo",
   "Zoom": "Zoom",
   "Camera zoom. Double-click to go back to 1×": "Zoom da câmera. Dois cliques para voltar a 1×",
@@ -382,7 +380,6 @@
   "Size of the stitches": "Tamanho dos pontos",
   "Height": "Altura",
   "Red skin": "Pele avermelhada",
-  "A camera connected to this computer": "Uma câmera ligada a este computador",
   "Opening the camera...": "Abrindo a câmera...",
   "The first time can take a few seconds.": "Na primeira vez pode levar alguns segundos.",
   "Connect a camera to the computer and try again.": "Conecte uma câmera ao computador e tente de novo.",
@@ -415,5 +412,13 @@
   "This browser cannot send video. Update it, or use another one.": "Este navegador não consegue enviar vídeo. Atualize-o ou use outro.",
   "Could not open the camera. Close other apps that may be using it.": "Não foi possível abrir a câmera. Feche outros apps que possam estar usando ela.",
   "Rear": "Traseira",
-  "A phone through its browser, without any setup (experimental)": "Um celular pelo navegador, sem configurar nada (experimental)"
+  "COMPUTER": "COMPUTADOR",
+  "USB cable": "Cabo USB",
+  "Android. Best quality and lowest delay.": "Android. Melhor qualidade e menor atraso.",
+  "Android. Without the cable, after setting it up once.": "Android. Sem cabo, depois de configurar uma vez.",
+  "Browser": "Navegador",
+  "Scan a code with the phone, with nothing to set up. Experimental.": "Leia um código com o celular, sem configurar nada. Experimental.",
+  "Camera of the PC": "Câmera do PC",
+  "Webcam, capture card or another virtual camera.": "Webcam, placa de captura ou outra câmera virtual.",
+  "Connection": "Conexão"
 }

@@ -10,7 +10,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from PySide6.QtCore import (
-    QByteArray, QEvent, QLibraryInfo, QPointF, QRectF, QRegularExpression, QSize, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
+    QByteArray, QEvent, QLibraryInfo, QPoint, QPointF, QRectF, QRegularExpression, QSize, QStandardPaths, Qt, QTimer, QTranslator, QUrl,
     Signal)
 from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QImage, QKeySequence, QPainter, QRegularExpressionValidator, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtSvg import QSvgRenderer
@@ -52,6 +52,10 @@ BUILTIN = {
 }
 
 ICONS = {
+    "usb": '<path d="M8 3h8v6H8zM6 9h12v4a6 6 0 0 1-12 0zM12 19v3"/>',
+    "wifi": '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.8a10 10 0 0 1 13 0M9 16.4a5 5 0 0 1 6 0M12 20h.01"/>',
+    "browser": '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/>',
+    "pc": '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/>',
     "opened": '<path d="M6 9l6 6 6-6"/>',
     "closed": '<path d="M9 6l6 6-6 6"/>',
     "help": '<circle cx="12" cy="12" r="9"/>'
@@ -545,11 +549,110 @@ class Picker(QComboBox):
     def paintEvent(self, e):
         super().paintEvent(e)
         with QPainter(self) as p:
-            p.setRenderHint(QPainter.RenderHint.Antialiasing)
-            p.setPen(QPen(QColor(C.field_muted), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
-                          Qt.PenJoinStyle.RoundJoin))
-            x, y = self.width() - 18, self.height() / 2
-            p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
+            paint_arrow(p, self)
+
+
+class SourceRow(QPushButton):
+    """One way to connect a camera: icon, name and what it is for."""
+
+    def __init__(self, picture, name, detail):
+        super().__init__(objectName="source")
+        self.picture = picture
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(name)
+        self.setAccessibleDescription(detail)
+        self.icon_label, self.name, self.detail = QLabel(), QLabel(name), QLabel(detail)
+        self.detail.setWordWrap(True)
+        self.detail.setFixedWidth(270)
+        texts = QVBoxLayout()
+        texts.setSpacing(1)
+        texts.addWidget(self.name)
+        texts.addWidget(self.detail)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(12, 9, 12, 9)
+        row.setSpacing(12)
+        row.addWidget(self.icon_label)
+        row.addLayout(texts, 1)
+        for l in (self.icon_label, self.name, self.detail):
+            l.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def sizeHint(self):
+        return self.layout().sizeHint()
+
+    def mark(self, on):
+        self.setChecked(on)
+        color = C.menu_selected_text if on else C.menu_text
+        self.icon_label.setPixmap(pixmap_svg(self.picture, color, 22))
+        self.name.setStyleSheet(f"color: {color}; font-weight: 600;")
+        self.detail.setStyleSheet(f"color: {color}; font-size: 12px;")
+
+    def nextCheckState(self):
+        pass  # only mark() changes it
+
+
+class SourceButton(QPushButton):
+    """Shows how the camera is connected, and opens the list to choose another way."""
+
+    def __init__(self, choose):
+        super().__init__(objectName="sourceButton")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setIconSize(QSize(18, 18))
+        self.list = QFrame(self, Qt.WindowType.Popup, objectName="sourceList")
+        self.list.setAttribute(Qt.WidgetAttribute.WA_NoMouseReplay)  # a click on the button closes it, and only that
+        box = QVBoxLayout(self.list)
+        box.setContentsMargins(8, 8, 8, 8)
+        box.setSpacing(3)
+        self.rows = {}
+        for kind, picture, name, detail in (
+                ("", "", tr("PHONE"), ""),
+                ("usb", "usb", tr("USB cable"), tr("Android. Best quality and lowest delay.")),
+                ("wifi", "wifi", "Wi-Fi", tr("Android. Without the cable, after setting it up once.")),
+                ("browser", "browser", tr("Browser"), tr("Scan a code with the phone, with nothing to set up. "
+                                                          "Experimental.")),
+                ("", "", tr("COMPUTER"), ""),
+                ("pc", "pc", tr("Camera of the PC"), tr("Webcam, capture card or another virtual camera."))):
+            if not kind:
+                title = label(name, "section")
+                title.setContentsMargins(12, 6, 0, 2)
+                box.addWidget(title)
+                continue
+            row = self.rows[kind] = SourceRow(picture, name, detail)
+            row.clicked.connect(lambda _=0, k=kind: (self.list.hide(), choose(k)))
+            box.addWidget(row)
+        self.clicked.connect(self.open)
+
+    def show_kind(self, kind):
+        for k, row in self.rows.items():
+            row.mark(k == kind)
+        row = self.rows[kind]
+        self.setText(f"  {row.name.text()}")
+        self.setIcon(icon(row.picture, C.field_text))
+        self.setAccessibleName(f"{tr('Connection')}: {row.name.text()}")
+        self.setToolTip(row.detail.text())
+        self.kind = kind
+
+    def open(self):
+        self.list.adjustSize()
+        self.list.move(self.mapToGlobal(QPoint(0, self.height() + 6)))
+        self.list.show()
+        self.rows[self.kind].setFocus()
+
+    def sizeHint(self):
+        return super().sizeHint() + QSize(20, 0)  # the arrow
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        with QPainter(self) as p:
+            paint_arrow(p, self)
+
+
+def paint_arrow(p, widget):
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor(C.field_muted), 2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                  Qt.PenJoinStyle.RoundJoin))
+    x, y = widget.width() - 18, widget.height() / 2
+    p.drawPolyline([QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2)])
 
 
 class ColorButton(QAbstractButton):
@@ -1347,6 +1450,9 @@ class MainWindow(QWidget):
         top_strip = QFrame(objectName="strip")
         top = QHBoxLayout(top_strip)
         top.setContentsMargins(margin, margin, margin, margin)
+        self.b_source = SourceButton(self.switch_connection)
+        self.b_connection = self.b_source.rows
+        top.addWidget(self.b_source)
         self.c_camera = Picker()
         self.c_camera.setAccessibleName(tr("Camera"))
         self.c_camera.setMinimumWidth(130)
@@ -1357,21 +1463,6 @@ class MainWindow(QWidget):
         self.c_camera.activated.connect(lambda _: self.switch_camera(self.c_camera.currentData()))
         top.addWidget(self.c_camera, 1)
         top.addStretch()
-        self.connection_group = QButtonGroup(self.page)
-        self.b_connection = {}
-        for kind, text, tip in (("usb", "USB", tr("USB cable: best quality and lowest delay")),
-                                  ("wifi", "Wi-Fi", tr("No cable, with slightly lower quality")),
-                                  ("pc", "PC", tr("A camera connected to this computer")),
-                                  ("browser", "Web", tr("A phone through its browser, without any setup (experimental)"))):
-            b = QPushButton(text, objectName="segment")
-            b.setCheckable(True)
-            b.setFixedWidth(53)
-            b.setToolTip(tip)
-            b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.clicked.connect(lambda _=0, t=kind: self.switch_connection(t))
-            self.connection_group.addButton(b)
-            self.b_connection[kind] = b
-            top.addWidget(b)
         top.addWidget(self._icon_button(
             "help", tr("How to turn on USB debugging"), self.usb_help, C.card_muted))
         c.addWidget(top_strip)
@@ -1776,7 +1867,7 @@ class MainWindow(QWidget):
         if self.l_fps.isVisible() and (c["camera"], c["quality"], c["fps"]) != self.fps_limited:
             self.l_fps.hide()
         self.b_mirror.setChecked(c["mirror"])
-        self.b_connection[c["connection"]].setChecked(True)
+        self.b_source.show_kind(c["connection"])
         self.b_crop[c["crop"]].setChecked(True)
         if not self.video.editor.grip:
             self.video.editor.area = list(c["crop_area"])

@@ -173,6 +173,14 @@ QDialog #error, #sectionCard #error {{ color: {C.error}; }}
 #capture {{ background: rgba(0, 0, 0, 150); border: 2px solid rgba(255, 255, 255, 190); border-radius: 24px; }}
 #capture:hover {{ background: rgba(0, 0, 0, 215); border-color: #ffffff; }}
 #capture:focus {{ border-color: {C.focus}; }}
+#sourceButton {{ background: {C.field}; color: {C.field_text}; border: 1px solid {C.field};
+                 border-radius: {C.radius}px; padding: 8px 12px; text-align: left; font-weight: {max(C.weight, 500)}; }}
+#sourceButton:focus {{ border-color: {C.focus}; }}
+#sourceList {{ background: {C.menu}; border: {line} {C.menu_border}; }}
+#source {{ background: transparent; border: 2px solid transparent; border-radius: {C.radius}px; }}
+#source:hover, #source:focus {{ border-color: {C.menu_selected}; }}
+#source:checked {{ background: {C.menu_selected}; }}
+#source:checked:focus {{ border-color: {C.focus}; }}
 #overlay {{ background: rgba(0, 0, 0, 165); border: none; border-radius: 10px; }}
 #overlayOption, #overlayAction {{ background: transparent; color: #e6e6e6; border: none; border-radius: 7px;
     padding: 5px 11px; font-size: 13px; }}
