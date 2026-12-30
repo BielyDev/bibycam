@@ -1,5 +1,14 @@
 name: AppImage
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:  # when something that goes into the AppImage changes
+    paths:
+      - scripts/build.py
+      - scripts/build_appimage.py
+      - scripts/capture.py
+      - requirements.txt
+      - tests/open.sh
+      - .github/workflows/appimage.yml
 permissions:
   contents: read
 env:
