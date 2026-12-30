@@ -47,7 +47,7 @@ Settings and profiles are kept in `%APPDATA%\BiByCam`, so you can update the app
 
 ## Linux (experimental)
 
-It opens and its virtual webcam works in automatic tests on Ubuntu, and it opens on Debian, Fedora and Arch, but it has not been used with a real phone on Linux yet. If something does not work, please open an issue.
+It was used with a real phone on Zorin OS 18, over the USB cable and Wi-Fi. In automatic tests, the AppImage opens on Ubuntu, Debian, Fedora and Arch, and the virtual webcam works on Ubuntu. If something does not work, please open an issue.
 
 You need a 64-bit PC (x86_64) with Ubuntu 22.04, Debian 12, Fedora 36 or newer, or another system of the same age.
 
