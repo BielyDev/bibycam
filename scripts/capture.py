@@ -6,9 +6,11 @@ and v4l2loopback on Linux.
 """
 import functools
 import json
+import os
 import random
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -263,7 +265,8 @@ def find_scrcpy():
     """Return (adb, server, version), from the package or from an installed scrcpy."""
     included = paths.APP / "scrcpy"
     if (included / "VERSION").exists():
-        adb = str(included / "adb.exe") if WINDOWS else shutil.which("adb")
+        adb = included / f"adb{EXE}"  # the Linux .tar.gz has no adb, the AppImage has
+        adb = str(adb) if adb.exists() else shutil.which("adb")
         if not adb:
             raise CameraError(tr("adb is not installed. The README explains how to install it."))
         return (adb, str(included / "scrcpy-server"),
@@ -284,6 +287,37 @@ def find_scrcpy():
             if version:
                 return str(adb), str(server), version.group(1)
     raise CameraError(tr("scrcpy is not installed."))
+
+
+def stop_lost_adb():
+    """Stop an adb server left by an AppImage that was killed: its files are gone and it stops working.
+
+    Only those whose program no longer exists: a working adb of the system or of another program stays.
+    """
+    if WINDOWS:
+        return
+    for process in Path("/proc").glob("[0-9]*"):
+        try:
+            if process.joinpath("comm").read_text().strip() != "adb":
+                continue
+            program = os.readlink(process / "exe")
+        except OSError:
+            continue  # of another user, or it has just closed
+        if program.endswith(" (deleted)") or not Path(program).exists():
+            try:
+                os.kill(int(process.name), signal.SIGTERM)
+            except OSError:
+                pass
+
+
+def stop_included_adb():
+    """Stop the adb server started from the AppImage, which cannot keep running after the app closes."""
+    adb = paths.APP / "scrcpy/adb"
+    if not WINDOWS and paths.PACKAGED and adb.exists():
+        try:
+            _run_adb(str(adb), "kill-server", timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
 
 
 def _run_adb(adb, *args, timeout=20):

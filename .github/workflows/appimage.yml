@@ -1,0 +1,79 @@
+name: AppImage
+on: workflow_dispatch
+permissions:
+  contents: read
+env:
+  SCRCPY: v5.2
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # the AppImage opens on systems with this glibc (2.35) or newer; PySide6 needs at least 2.34
+    container: ubuntu:22.04
+    steps:
+      - name: Python 3.12 and the libraries that PyInstaller copies into the package
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y software-properties-common curl ca-certificates git binutils file
+          add-apt-repository -y ppa:deadsnakes/ppa
+          apt-get install -y python3.12 python3.12-venv python3.12-dev \
+            libegl1 libgl1 libfontconfig1 libdbus-1-3 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 \
+            libxcb-randr0 libxcb-render-util0 libxcb-image0 libxcb-xkb1 libxkbcommon-x11-0 libwayland-client0 \
+            libwayland-cursor0 libwayland-egl1
+      - uses: actions/checkout@v4
+      - name: scrcpy for Linux, with adb
+        run: |
+          curl -sSfL "https://github.com/Genymobile/scrcpy/releases/download/$SCRCPY/scrcpy-linux-x86_64-$SCRCPY.tar.gz" | tar xz -C /opt
+          echo "/opt/scrcpy-linux-x86_64-$SCRCPY" >> "$GITHUB_PATH"
+      - name: Build
+        run: |
+          python3.12 -m venv /opt/venv
+          /opt/venv/bin/pip install --only-binary=:all: -r requirements.txt pyinstaller
+          /opt/venv/bin/python scripts/build_appimage.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BiByCam-x86_64.AppImage
+          path: dist/BiByCam-x86_64.AppImage
+
+  open:
+    name: open on ${{ matrix.image }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # only the test tools and the graphics driver, which every desktop has: nothing from the README
+          - image: ubuntu:22.04
+            tools: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y xvfb xdotool imagemagick procps libgl1 libegl1 libgl1-mesa-dri fonts-dejavu-core
+          - image: ubuntu:24.04
+            tools: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y xvfb xdotool imagemagick procps libgl1 libegl1 libgl1-mesa-dri fonts-dejavu-core
+          - image: debian:13
+            tools: apt-get update && apt-get install -y xvfb xdotool imagemagick procps libgl1 libegl1 libgl1-mesa-dri fonts-dejavu-core
+          - image: fedora:latest
+            tools: dnf install -y xorg-x11-server-Xvfb xdotool ImageMagick procps-ng libglvnd-egl libglvnd-glx mesa-dri-drivers dejavu-sans-fonts
+          - image: archlinux:latest
+            tools: pacman -Syu --noconfirm xorg-server-xvfb xdotool imagemagick procps-ng libglvnd mesa ttf-dejavu
+    container: ${{ matrix.image }}
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: 1  # containers have no FUSE
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools of the test
+        run: ${{ matrix.tools }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: BiByCam-x86_64.AppImage
+      - name: Open the app
+        run: |
+          chmod +x BiByCam-x86_64.AppImage
+          bash tests/open.sh ./BiByCam-x86_64.AppImage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: open-${{ strategy.job-index }}
+          path: "*.png"

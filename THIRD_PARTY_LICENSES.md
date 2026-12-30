@@ -1,6 +1,6 @@
 # Third-party licenses
 
-BiByCam is distributed under the [GPL v3](LICENSE), or any later version. It uses the components below, each under its own license. Only the face, hair and person models are included in this repository. The Windows package also includes the others, except OBS Studio, with their license texts in the `licenses` folder.
+BiByCam is distributed under the [GPL v3](LICENSE), or any later version. It uses the components below, each under its own license. Only the face, hair and person models are included in this repository. The Windows package and the Linux AppImage also include the others, except OBS Studio, with their license texts in the `licenses` folder.
 
 | Component | Use | License |
 |---|---|---|
@@ -16,8 +16,8 @@ BiByCam is distributed under the [GPL v3](LICENSE), or any later version. It use
 | [Selfie Segmenter model](https://huggingface.co/litert-community/MediaPipe-ImageSegmenter-Selfie-Square) (`models/selfie_segmenter.tflite`, by Google, unmodified) | Finds the people, to remove the background. Also runs in OpenCV | [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | [NumPy](https://github.com/numpy/numpy) | Math | BSD 3-Clause and other permissive licenses |
 | [ModernGL](https://github.com/moderngl/moderngl) and glcontext | Effects on the graphics card | MIT |
-| [Python](https://www.python.org/) | Runs the app in the Windows package | PSF License |
-| [PyInstaller](https://github.com/pyinstaller/pyinstaller) | Starts the app in the Windows package | GPL v2 or later, with an exception that allows any license for the packaged app |
+| [Python](https://www.python.org/) | Runs the app in the Windows package and the AppImage | PSF License |
+| [PyInstaller](https://github.com/pyinstaller/pyinstaller) | Starts the app in the Windows package and the AppImage | GPL v2 or later, with an exception that allows any license for the packaged app |
 
 ## Source code
 

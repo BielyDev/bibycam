@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """BiByCam: user interface."""
 import functools
+import signal
 import sys
 import threading
 import time
@@ -32,7 +33,7 @@ import qr
 import theme
 from capture import (
     ADJUSTMENTS, CONFIG, CROPS, DEFAULTS, LIVE_LOOK, MIN_CROP, OWN_CAMERAS, PROFILES, WIFI_MBPS, CameraError, Engine, Output, Phone,
-    Webcam, crop_box, from_look, load_config, load_profiles, look, output_size, set_up_wifi, switch_source, turn_area, valid_area, wifi_address,
+    Webcam, crop_box, from_look, load_config, load_profiles, look, output_size, set_up_wifi, stop_included_adb, stop_lost_adb, switch_source, turn_area, valid_area, wifi_address,
     write_json)
 from i18n import tr
 from recorder import Recorder, save_photo
@@ -2802,8 +2803,21 @@ class MainWindow(QWidget):
             self.last_engine.wait(8)
         self.output.close()
         self.webcam.close()
+        stop_included_adb()
         e.accept()
         QApplication.quit()
+
+
+def close_on_signal(window):
+    """When the system asks the app to close, close the window as the user would, which also stops adb."""
+    if sys.platform == "win32":
+        return
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, lambda *_: QTimer.singleShot(0, window.close))
+    # Python only sees a signal when it runs: without this, it waits for the next click
+    window._signal_clock = QTimer(window, interval=300)
+    window._signal_clock.timeout.connect(lambda: None)
+    window._signal_clock.start()
 
 
 def main():
@@ -2813,8 +2827,10 @@ def main():
     app.setWindowIcon(app_icon())
     effects.USER_FOLDER = media_folder("Documents") / "Effects"
     border.USER_FOLDER = media_folder("Documents") / "Borders"
+    stop_lost_adb()
     window = MainWindow()
     window.show()
+    close_on_signal(window)
 
     def resend_icon():
         """If the app is still busy opening, the taskbar gives up and keeps a generic icon until it changes."""

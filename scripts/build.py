@@ -48,12 +48,20 @@ def add_scrcpy(folder):
     (folder / "VERSION").write_text(version, "utf-8")
 
 
+def first(*files):
+    return next((f for f in files if f.exists()), files[0])
+
+
 def add_licenses(folder):
     folder.mkdir()
     for file in ("LICENSE", "THIRD_PARTY_LICENSES.md"):
         shutil.copy2(ROOT / file, folder.parent)
-    shutil.copy2(Path(capture.find_scrcpy()[0]).with_name("LICENSE.txt"), folder / "scrcpy.txt")
-    shutil.copy2(Path(sys.base_prefix) / "LICENSE.txt", folder / "Python.txt")
+    scrcpy = Path(capture.find_scrcpy()[1]).parent  # the Linux release calls it LICENSE
+    shutil.copy2(first(scrcpy / "LICENSE.txt", scrcpy / "LICENSE"), folder / "scrcpy.txt")
+    python = Path(sys.base_prefix)
+    shutil.copy2(first(python / "LICENSE.txt", python / f"lib/python{sys.version_info.major}.{sys.version_info.minor}/LICENSE.txt",
+                       python / f"share/doc/python{sys.version_info.major}.{sys.version_info.minor}/copyright"),
+                 folder / "Python.txt")
     for library in LIBRARIES:
         for file in importlib.metadata.files(library):
             if re.search(r"dist-info/.*(LICEN[CS]E|COPYING|NOTICE)", file.as_posix(), re.I):

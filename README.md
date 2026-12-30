@@ -49,21 +49,19 @@ Settings and profiles are kept in `%APPDATA%\BiByCam`, so you can update the app
 
 It opens and its virtual webcam works in automatic tests on Ubuntu, and it opens on Debian, Fedora and Arch, but it has not been used with a real phone on Linux yet. If something does not work, please open an issue.
 
-You need a 64-bit PC (x86_64) with Python 3.12 or newer, such as Ubuntu 24.04, Debian 13 or a recent Fedora or Arch, and:
+You need a 64-bit PC (x86_64) with Ubuntu 22.04, Debian 12, Fedora 36 or newer, or another system of the same age.
 
-- `adb` and the udev rules that let it use the phone;
-- optionally, `v4l2loopback`, which creates the virtual webcam.
+1. Download `BiByCam-x86_64.AppImage`.
+2. Allow it to run: right-click it, open **Properties** and turn on **Allow executing file as program**, or run `chmod +x BiByCam-x86_64.AppImage`.
+3. Open it. It already includes Python, the libraries and `adb`: nothing else needs to be installed.
 
-| System | Command |
-|---|---|
-| Ubuntu, Debian and Mint | `sudo apt install python3-venv adb libegl1 libgl1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxkbcommon-x11-0 v4l2loopback-dkms` |
-| Fedora | `sudo dnf install android-tools libglvnd-egl libglvnd-glx xcb-util-cursor xcb-util-wm xcb-util-keysyms libxkbcommon-x11`; `v4l2loopback` is in RPM Fusion |
-| Arch and Manjaro | `sudo pacman -S python android-tools android-udev libglvnd xcb-util-cursor xcb-util-wm xcb-util-keysyms libxkbcommon-x11 v4l2loopback-dkms` and the headers of your kernel |
+To have it in the menu of apps, use [Gear Lever](https://flathub.org/apps/it.mijorus.gearlever) or AppImageLauncher. Settings and profiles are kept in `~/.config/BiByCam`.
 
-1. Extract `BiByCam-Linux.tar.gz` and open `BiByCam.sh`. The first time, it downloads the libraries to `~/.local/share/bibycam`.
-2. Connect the phone over USB and accept the debugging prompt.
+If the system blocks access to the phone on the cable, set the phone's USB mode to **File transfer**, or install the Android udev rules: `android-sdk-platform-tools-common` on Ubuntu and Debian, `android-tools` on Fedora, `android-udev` on Arch. The connection through the browser needs none of this.
 
-To appear as a webcam in Discord, Zoom and other apps, create the virtual webcam, and then choose **BiByCam** in the app:
+### Virtual webcam
+
+To appear as a webcam in Discord, Zoom and other apps, install `v4l2loopback` (`v4l2loopback-dkms` on Ubuntu, Debian and Arch, with the headers of your kernel on Arch; RPM Fusion on Fedora), create the virtual webcam, and then choose **BiByCam** in the app:
 
 ```
 sudo modprobe v4l2loopback exclusive_caps=1 card_label=BiByCam
@@ -76,7 +74,17 @@ echo v4l2loopback | sudo tee /etc/modules-load.d/bibycam.conf
 echo "options v4l2loopback exclusive_caps=1 card_label=BiByCam" | sudo tee /etc/modprobe.d/bibycam.conf
 ```
 
-With Secure Boot on, the system may ask you to sign the module before loading it. Settings and profiles are kept in `~/.config/BiByCam`.
+With Secure Boot on, the system may ask you to sign the module before loading it.
+
+### From the source code, on Linux
+
+`BiByCam-Linux.tar.gz` has only the source code: `BiByCam.sh` downloads the libraries to `~/.local/share/bibycam` the first time. It needs Python 3.12 or newer and these packages:
+
+| System | Command |
+|---|---|
+| Ubuntu, Debian and Mint | `sudo apt install python3-venv adb libegl1 libgl1 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxkbcommon-x11-0` |
+| Fedora | `sudo dnf install android-tools libglvnd-egl libglvnd-glx xcb-util-cursor xcb-util-wm xcb-util-keysyms libxkbcommon-x11` |
+| Arch and Manjaro | `sudo pacman -S python android-tools android-udev libglvnd xcb-util-cursor xcb-util-wm xcb-util-keysyms libxkbcommon-x11` |
 
 ## Using the image in other apps
 
@@ -216,6 +224,14 @@ python scripts/build.py
 ```
 
 The zip is created in the `dist` folder. `python scripts/build_linux.py` creates the Linux package, also from Windows.
+
+The AppImage is built on Linux, with the [release of scrcpy for Linux](https://github.com/Genymobile/scrcpy/releases) (`scrcpy-linux-x86_64`, which includes `adb`) with its folder in the `PATH`, and the same Python environment:
+
+```
+python scripts/build_appimage.py
+```
+
+It only opens on systems with the same glibc as the one that built it, or newer, so the release one is built on Ubuntu 22.04 by the **AppImage** workflow of GitHub Actions, which also opens it on Ubuntu, Debian, Fedora and Arch with none of the packages above.
 
 On Linux, install scrcpy and open `BiByCam.sh`.
 
